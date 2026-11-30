@@ -26,7 +26,7 @@ from slack_bolt.adapter.socket_mode import SocketModeHandler
 
 from traveldesk import agents as agent_factory
 from traveldesk import config
-from traveldesk.booking import flight_scope, letsfg_booking, traveller_profile
+from traveldesk.booking import flight_scope, letsfg_booking, ticket_policy, traveller_profile
 from traveldesk.clients import letsfg_rest
 from traveldesk.storage import db, secure_store
 
@@ -364,19 +364,9 @@ def _confirm_blocks(row_id, employee, request_text, picked, traveller):
         {"type": "section", "fields": fields},
     ]
     blocks += _fare_rule_blocks(picked)
-    asked = picked.get("passengers_requested")
-    if isinstance(asked, int) and asked > tickets:
-        blocks.append(
-            {
-                "type": "section",
-                "text": {
-                    "type": "mrkdwn",
-                    "text": f":warning: You asked for *{asked} tickets*, but I can only book *{tickets}* "
-                    f"(for {traveller_line or 'you'}). Each other traveller needs their own request "
-                    "from their own Slack account.",
-                },
-            }
-        )
+    warning = ticket_policy.multi_ticket_warning(employee, picked.get("passengers_requested"), slack=True)
+    if warning:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f":warning: {warning}"}})
     footer = [f"Request: _{request_text}_"]
     if offer_link:
         footer.append(f"<{offer_link}|View offer on LetsFG>")
@@ -2112,16 +2102,17 @@ def _handle_choose_alternative(body, client, action):
     _new_confirmation(client, row, row["slack_user"], channel, alt)
 
 
-def _resume_unfinished_bookings(client):
+def _resume_unfinished_bookings(base_client):
     """On startup, pick up any booking whose poll thread died with the last
     process. Re-attach a watch_booking thread so the PNR / failure message
-    still reaches the employee."""
+    still reaches the employee (or, for a web-only booking, the web page)."""
     resumed = 0
     for row in db.unfinished_bookings():
         booking_ref = row.get("booking_ref")
         if not booking_ref:
             continue
         employee = row.get("slack_user")
+        client = _client_for(base_client, row)
         try:
             employee_dm = client.conversations_open(users=employee)["channel"]["id"]
         except Exception as e:  # noqa: BLE001 — one row's DM failure must not stop startup resume
@@ -2156,7 +2147,7 @@ def notify_dashboard_cancellations(client) -> int:
     rows = db.dashboard_cancellations()
     for row in rows:
         try:
-            _tell_dashboard_cancel(client, row)
+            _tell_dashboard_cancel(_client_for(client, row), row)
         except Exception:  # noqa: BLE001 — one row's Slack failure must not block the others
             log.exception("could not report dashboard cancel for row %s", row["id"])
         db.mark_cancel_notified(row["id"])
@@ -2229,6 +2220,36 @@ def _thread_note(client, row, text):
 # --- confirmed on the /book page ----------------------------------------------------------
 
 
+class _QuietForTraveller:
+    """A Slack client that sends nothing to one traveller: a booking made with
+    "Confirm & book" on the web page reports there (web/booking.booking_status),
+    payment link included. Messages to anyone else (travel admins, payment
+    approvers who aren't the traveller) still go out."""
+
+    def __init__(self, client, user):
+        self._client, self._user = client, user
+
+    def conversations_open(self, users=None, **kwargs):
+        if users == self._user:
+            return {"channel": {"id": None}}  # _notify / _open_dm then skip it
+        return self._client.conversations_open(users=users, **kwargs)
+
+    def chat_postMessage(self, channel=None, **kwargs):  # noqa: N802 — Slack SDK naming
+        if channel in (None, self._user):
+            return {"ts": None}
+        return self._client.chat_postMessage(channel=channel, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._client, name)
+
+
+def _client_for(client, row):
+    """The client a row's background steps use: quiet for the traveller when it is web only."""
+    if (row or {}).get("confirmed_via") == db.WEB_ONLY and not isinstance(client, _QuietForTraveller):
+        return _QuietForTraveller(client, row.get("slack_user"))
+    return client
+
+
 def start_web_confirmed(client) -> int:
     """Book requests the traveller confirmed on the web page, exactly as a Slack
     Confirm click does (the web checked their passenger details first)."""
@@ -2244,7 +2265,25 @@ def start_web_confirmed(client) -> int:
     return started
 
 
+def start_web_document_retries(client) -> int:
+    """Retry bookings whose missing passenger details were added on the web page,
+    exactly as after the Slack documents form (run_document_retry)."""
+    started = 0
+    for row in db.web_confirmed(db.WEB_DOCS_READY):
+        if not db.claim_status(row["id"], (db.WEB_DOCS_READY,), "need_documents"):
+            continue
+        log.info("row %s: details added on the web page; retrying the booking", row["id"])
+        threading.Thread(
+            target=run_document_retry,
+            args=(_client_for(client, row), row["id"], row["slack_user"]),
+            daemon=True,
+        ).start()
+        started += 1
+    return started
+
+
 def _book_web_confirmed(client, row):
+    client = _client_for(client, row)
     row_id, employee = row["id"], row["slack_user"]
     picked = _row_details(row)
     traveller = traveller_profile.load(employee) or {}
@@ -2275,7 +2314,7 @@ def _book_web_confirmed(client, row):
 def _web_actions_watcher(client, stop: threading.Event, interval: float) -> None:
     """Acts on what the web UI wrote: confirmations (book) and cancellations (tell)."""
     while not stop.wait(interval):
-        for step in (start_web_confirmed, notify_dashboard_cancellations):
+        for step in (start_web_confirmed, start_web_document_retries, notify_dashboard_cancellations):
             try:
                 step(client)
             except Exception:  # noqa: BLE001 — keep watching
@@ -2302,6 +2341,7 @@ def main() -> None:
         log.warning("TRAVELDESK_DATA_KEY not set: passport details cannot be collected or stored")
     _resume_unfinished_bookings(app.client)
     start_web_confirmed(app.client)
+    start_web_document_retries(app.client)
     notify_dashboard_cancellations(app.client)
     threading.Thread(
         target=_web_actions_watcher,

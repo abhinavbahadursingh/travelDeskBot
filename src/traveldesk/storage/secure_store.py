@@ -5,7 +5,8 @@
 * One encrypted blob per Slack user in the `traveller_secure` table.
 * Access is per user only: there is no list/export function. The bot reads
   a record only to book for that same user, and writes it only from that
-  user's own Slack modal submission.
+  user's own Slack modal submission, or from the admin panel (web/admin.py),
+  which writes values but never reads them back out.
 * The database file is restricted to owner-only permissions on every write.
 * Nothing here logs field values.
 """
@@ -120,6 +121,27 @@ def save(slack_user: str, fields: dict) -> None:
         )
     _restrict_db_permissions()
     log.info("secure traveller record updated for %s (fields: %s)", slack_user, ", ".join(sorted(clean)))
+
+
+def replace(slack_user: str, fields: dict) -> None:
+    """Overwrite the user's encrypted record with exactly `fields` (admin panel:
+    lets a field be cleared). An empty record deletes the row."""
+    f = _fernet()
+    clean = {k: v for k, v in fields.items() if k in ALLOWED_FIELDS and v not in (None, "")}
+    if not clean:
+        delete(slack_user)
+        return
+    token = f.encrypt(json.dumps(clean).encode())
+    with db._lock, db._conn() as c:
+        _ensure_table(c)
+        c.execute(
+            "INSERT INTO traveller_secure (slack_user, ciphertext, updated_at) VALUES (?,?,?) "
+            "ON CONFLICT(slack_user) DO UPDATE SET ciphertext=excluded.ciphertext, "
+            "updated_at=excluded.updated_at",
+            (slack_user, token, datetime.now().isoformat(timespec="seconds")),
+        )
+    _restrict_db_permissions()
+    log.info("secure traveller record replaced for %s (fields: %s)", slack_user, ", ".join(sorted(clean)))
 
 
 def delete(slack_user: str) -> None:

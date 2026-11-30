@@ -169,22 +169,28 @@ def dashboard_cancellations() -> list[dict]:
         return [dict(r) for r in rows]
 
 
-def confirm_from_web(row_id: int, slack_user: str) -> bool:
-    """awaiting_confirm → web_confirmed, only for the requester. True if this call did it."""
+WEB_DOCS_READY = "web_docs_ready"  # need_documents → details added on the web; the bot retries the booking
+WEB_ONLY = "web_only"  # confirmed_via: booked from the page, reported only there (no Slack to the traveller)
+
+
+def confirm_from_web(row_id: int, slack_user: str, via: str = "web") -> bool:
+    """awaiting_confirm → web_confirmed, only for the requester. True if this call did it.
+    `via` = WEB_ONLY when the booking stays on the web page from start to ticket."""
     with _lock, _conn() as c:
         cur = c.execute(
-            "UPDATE bookings SET status=?, approver=?, approval_ts=?, confirmed_via='web' "
+            "UPDATE bookings SET status=?, approver=?, approval_ts=?, confirmed_via=? "
             "WHERE id=? AND slack_user=? AND status='awaiting_confirm'",
-            (WEB_CONFIRMED, slack_user, _now(), row_id, slack_user),
+            (WEB_CONFIRMED, slack_user, _now(), via, row_id, slack_user),
         )
         return cur.rowcount == 1
 
 
-def web_confirmed() -> list[dict]:
-    """Rows confirmed on the /book page that the Slack bot hasn't started booking."""
+def web_confirmed(status: str = WEB_CONFIRMED) -> list[dict]:
+    """Rows confirmed on the /book page that the Slack bot hasn't started booking
+    (or, with status=WEB_DOCS_READY, rows whose missing details were added there)."""
     with _lock, _conn() as c:
         c.row_factory = sqlite3.Row
-        rows = c.execute("SELECT * FROM bookings WHERE status=? ORDER BY id", (WEB_CONFIRMED,)).fetchall()
+        rows = c.execute("SELECT * FROM bookings WHERE status=? ORDER BY id", (status,)).fetchall()
         return [dict(r) for r in rows]
 
 
@@ -454,7 +460,8 @@ def recent_pending_for(slack_user: str, request: str, within_seconds: int = 300)
         c.row_factory = sqlite3.Row
         row = c.execute(
             "SELECT * FROM bookings WHERE slack_user=? AND request=? "
-            "AND status IN ('searching','awaiting_confirm','confirmed','booking_started','awaiting_approval','awaiting_payment') "
+            "AND status IN ('searching','awaiting_confirm','web_confirmed','confirmed','booking_started',"
+            "'web_docs_ready','awaiting_approval','awaiting_payment') "
             "AND datetime(created_at) > datetime('now', ?) "
             "ORDER BY id DESC LIMIT 1",
             (slack_user, request, f"-{within_seconds} seconds"),

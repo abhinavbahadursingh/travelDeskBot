@@ -19,9 +19,19 @@ from dataclasses import dataclass, field
 
 from traveldesk import config
 from traveldesk.agents import claude_agent as agent
+from traveldesk.booking import ticket_policy
 from traveldesk.web import offers as offer_logic
 
 log = logging.getLogger("traveldesk.web.searches")
+
+# Outcomes a reply can answer, as for a Slack thread reply under a stopped search
+# (slack.app._FOLLOW_UP_STATUSES): the original text plus the reply is searched again.
+FOLLOW_UP_STATUSES = ("need_info", "no_match")
+
+
+def follow_up_text(original: str, reply: str) -> str:
+    """Same joining as the Slack bot's thread follow-up."""
+    return f"{original} — {reply}"
 
 
 def find_offers(text: str) -> dict:
@@ -102,6 +112,9 @@ class Search:
             "finished": self.finished,
             "max_price": config.MAX_PRICE or None,
             "currency": config.CURRENCY,
+            "can_reply": self.status in FOLLOW_UP_STATUSES,
+            # More tickets asked for than this traveller may book: warn before they confirm.
+            "ticket_warning": ticket_policy.multi_ticket_warning(self.user, self.route.get("passengers")),
         }
         if self.status == "ok":
             picks = offer_logic.rank(self.offers)

@@ -181,7 +181,8 @@ def test_card_shows_tickets_per_ticket_price_and_total(monkeypatch):
 
 def test_card_warns_when_more_tickets_were_asked_for():
     text = _card(passengers_requested=2)
-    assert "You asked for *2 tickets*, but I can only book *1*" in text
+    assert "You asked for *2 tickets*, but you can only book your own ticket" in text
+    assert "only for travel admins" in text
 
 
 @pytest.mark.parametrize(

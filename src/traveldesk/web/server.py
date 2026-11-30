@@ -3,9 +3,26 @@
   GET  /api/book/travellers            people in travellers.json
   POST /api/book/searches              {user, text}        → 202 {id, status: "running"}
   GET  /api/book/searches/<id>         status, picks and all bookable flights
+  POST /api/book/searches/<id>/reply   {user, text}        → 202 new search (original text + reply),
+                                       only while the search's `can_reply` is true
   POST /api/book/requests              {user, search, offer}           → 201 {booking_id}  (Slack card)
   POST /api/book/bookings              {user, search, offer, details?} → 201 {booking_id}  (confirm here)
+  POST /api/book/group-bookings        {user, search, offer, travellers: [ids]} → 201 {bookings: [...]}
+                                       travel admins only: one booking per traveller (booked or invited)
+  GET  /api/book/bookings/<id>?user=   stage, pay_url while payable, PNR / ticket; poll until `final`
+  POST /api/book/bookings/<id>/documents {user, details?}  LetsFG asked for more details (need_documents):
+                                       no details → 409 `needs`; details → 200, the bot retries the booking
   POST /api/book/requests/<id>/confirm {user, details?}                → 200 {booking_id, status}
+
+Admin panel (sign in, then send header X-Admin-Session; see web/admin.py, admin_auth.py):
+  POST   /api/admin/login               {username, password}                 → {session, username}
+  POST   /api/admin/logout
+  GET    /api/admin/travellers          everyone, contact fields + which details are on file
+  POST   /api/admin/travellers          {id, set: {field: value}}            → 201
+  GET    /api/admin/travellers/<id>
+  PUT    /api/admin/travellers/<id>     {set: {field: value}, clear: [field]}
+  DELETE /api/admin/travellers/<id>
+  GET|PUT|DELETE /api/admin/draft       autosaved Add-traveller form {id, values}
 
 A 409 with `needs` means passenger details are missing: `needs.fields` is the form
 to show; send the typed values back as `details`. A 422 has `field_errors`.
@@ -22,14 +39,16 @@ import os
 import re
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
-from traveldesk.web import booking
-from traveldesk.web.searches import SearchStore
+from traveldesk.web import admin, admin_auth, admin_drafts, booking
+from traveldesk.web.searches import FOLLOW_UP_STATUSES, SearchStore, follow_up_text
 
 log = logging.getLogger("traveldesk.web")
 
 _MAX_BODY = 16 * 1024
 _MAX_TEXT = 300
+_MAX_FOLLOW_UP = 3 * _MAX_TEXT  # the original request plus a few replies
 
 Response = tuple[int, dict | list]
 
@@ -44,18 +63,52 @@ class Api:
             ("GET", re.compile(r"^/api/book/travellers$"), self.list_travellers),
             ("POST", re.compile(r"^/api/book/searches$"), self.start_search),
             ("GET", re.compile(r"^/api/book/searches/([\w-]+)$"), self.get_search),
+            ("POST", re.compile(r"^/api/book/searches/([\w-]+)/reply$"), self.reply_to_search),
             ("POST", re.compile(r"^/api/book/requests$"), self.send_request),
             ("POST", re.compile(r"^/api/book/bookings$"), self.book_here),
+            ("GET", re.compile(r"^/api/book/bookings/(\d+)$"), self.get_booking),
+            ("POST", re.compile(r"^/api/book/group-bookings$"), self.book_group),
+            ("POST", re.compile(r"^/api/book/bookings/(\d+)/documents$"), self.add_documents),
             ("POST", re.compile(r"^/api/book/requests/(\d+)/confirm$"), self.confirm_request),
+            ("POST", re.compile(r"^/api/admin/login$"), self.admin_login),
+            ("GET", _ADMIN_LIST, self.admin_list),
+            ("POST", _ADMIN_LIST, self.admin_create),
+            ("GET", _ADMIN_ONE, self.admin_get),
+            ("PUT", _ADMIN_ONE, self.admin_update),
+            ("DELETE", _ADMIN_ONE, self.admin_delete),
         ]
 
-    def handle(self, method: str, path: str, body: dict) -> Response:
+    def handle(self, method: str, path: str, body: dict, headers=None) -> Response:
+        if method == "POST" and path == "/api/admin/logout":
+            return 200, admin_auth.logout(headers)
+        if path == "/api/admin/draft":
+            return self._draft(method, body, headers)
         for m, pattern, fn in self.routes:
             if (match := pattern.match(path)) and m == method:
                 try:
-                    return fn(match, body)
+                    who = None
+                    if path.startswith("/api/admin/") and path != "/api/admin/login":
+                        who = admin_auth.require(headers)
+                    result = fn(match, body)
+                    if who and fn == self.admin_create:
+                        admin_drafts.delete(who)  # the traveller is saved: the draft is done
+                    return result
                 except booking.BookingError as e:
                     return e.status, {"error": e.message, **e.extra}
+        return 404, {"error": "Not found"}
+
+    def _draft(self, method: str, body: dict, headers) -> Response:
+        """Autosaved Add-traveller form of the signed-in admin."""
+        try:
+            who = admin_auth.require(headers)
+            if method == "GET":
+                return 200, admin_drafts.get(who)
+            if method == "PUT":
+                return 200, admin_drafts.save(who, body)
+            if method == "DELETE":
+                return 200, admin_drafts.delete(who)
+        except booking.BookingError as e:
+            return e.status, {"error": e.message, **e.extra}
         return 404, {"error": "Not found"}
 
     def list_travellers(self, _m, _body) -> Response:
@@ -71,6 +124,27 @@ class Api:
     def get_search(self, m, _body) -> Response:
         job = self.searches.get(m.group(1))
         return (200, job.to_json()) if job else (404, {"error": "Search not found or expired. Search again."})
+
+    def reply_to_search(self, m, body) -> Response:
+        """Like a Slack thread reply under a stopped search: add or correct details
+        (e.g. the missing date) and search again without retyping the request."""
+        user, reply = str(body.get("user") or ""), str(body.get("text") or "").strip()
+        if not reply or len(reply) > _MAX_TEXT:
+            return 400, {"error": f"Reply in 1–{_MAX_TEXT} characters."}
+        job = self.searches.get(m.group(1))
+        if not job:
+            return 404, {"error": "Search not found or expired. Search again."}
+        if job.user != user:
+            return 403, {"error": "This search belongs to someone else."}
+        if job.status not in FOLLOW_UP_STATUSES:
+            return 409, {
+                "error": "Only a search that stopped for missing details or no flights takes a reply."
+            }
+        text = follow_up_text(job.text, reply)
+        if len(text) > _MAX_FOLLOW_UP:
+            return 400, {"error": "Too many replies. Start a new search with the whole trip."}
+        booking.require_traveller(user)
+        return 202, self.searches.start(user, text).to_json()
 
     def send_request(self, _m, body) -> Response:
         job = self.searches.get(str(body.get("search") or ""))
@@ -90,10 +164,50 @@ class Api:
             "booking_id": booking.confirm_and_book(job, offer, user, _details(body), self.slack_client)
         }
 
+    def book_group(self, _m, body) -> Response:
+        job = self.searches.get(str(body.get("search") or ""))
+        if not job:
+            return 404, {"error": "Search not found or expired. Search again."}
+        members = body.get("travellers")
+        if not isinstance(members, list):
+            return 400, {"error": "`travellers` must be a list of traveller IDs."}
+        out = booking.book_group(
+            job, str(body.get("offer") or ""), str(body.get("user") or ""), members, self.slack_client
+        )
+        return 201, {"bookings": out}
+
+    def get_booking(self, m, body) -> Response:
+        return 200, booking.booking_status(int(m.group(1)), str(body.get("user") or ""))
+
+    def add_documents(self, m, body) -> Response:
+        return 200, booking.submit_documents(int(m.group(1)), str(body.get("user") or ""), _details(body))
+
     def confirm_request(self, m, body) -> Response:
         return 200, booking.confirm_on_web(
             int(m.group(1)), str(body.get("user") or ""), _details(body), self.slack_client
         )
+
+    def admin_login(self, _m, body) -> Response:
+        return 200, admin_auth.login(body)
+
+    def admin_list(self, _m, _body) -> Response:
+        return 200, admin.list_travellers()
+
+    def admin_create(self, _m, body) -> Response:
+        return 201, admin.create_traveller(body)
+
+    def admin_get(self, m, _body) -> Response:
+        return 200, admin.get_traveller(m.group(1))
+
+    def admin_update(self, m, body) -> Response:
+        return 200, admin.update_traveller(m.group(1), body)
+
+    def admin_delete(self, m, _body) -> Response:
+        return 200, admin.delete_traveller(m.group(1))
+
+
+_ADMIN_LIST = re.compile(r"^/api/admin/travellers$")
+_ADMIN_ONE = re.compile(r"^/api/admin/travellers/([A-Za-z0-9]+)$")
 
 
 def _details(body: dict) -> dict | None:
@@ -114,8 +228,11 @@ def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(data)
 
         def _dispatch(self, method: str) -> None:
+            path, _, query = self.path.partition("?")
             body: dict = {}
-            if method == "POST":
+            if method == "GET":  # ?user=… on GET routes
+                body = {k: v[0] for k, v in parse_qs(query).items()}
+            if method in ("POST", "PUT"):
                 length = int(self.headers.get("Content-Length") or 0)
                 if length > _MAX_BODY:
                     return self._send(413, {"error": "Request too large"})
@@ -126,7 +243,7 @@ def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
                 if not isinstance(body, dict):
                     return self._send(400, {"error": "Expected a JSON object"})
             try:
-                status, payload = api.handle(method, self.path.split("?", 1)[0], body)
+                status, payload = api.handle(method, path, body, self.headers)
             except Exception:  # noqa: BLE001 — never leak a traceback to the page
                 log.exception("web API %s %s failed", method, self.path)
                 status, payload = 500, {"error": "Something went wrong. Check the web service log."}
@@ -137,6 +254,12 @@ def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self):  # noqa: N802
             self._dispatch("POST")
+
+        def do_PUT(self):  # noqa: N802
+            self._dispatch("PUT")
+
+        def do_DELETE(self):  # noqa: N802
+            self._dispatch("DELETE")
 
         def log_message(self, fmt, *args):
             log.info("%s %s", self.address_string(), fmt % args)

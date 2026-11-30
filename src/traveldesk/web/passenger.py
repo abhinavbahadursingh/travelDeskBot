@@ -94,6 +94,58 @@ def form(profile: dict, picked: dict) -> dict | None:
     }
 
 
+def _documents_months(picked: dict) -> int:
+    return 0 if picked.get("domestic") else tp.PASSPORT_VALIDITY_MONTHS
+
+
+def documents_form(profile: dict, picked: dict) -> dict:
+    """The fields LetsFG still wants after a booking attempt (row status
+    need_documents), like the Slack "Enter details" form: every one required."""
+    shown = [f for f in picked.get("missing_fields") or [] if f in tp.MODAL_FIELDS]
+    if not shown:
+        raise BookingError(
+            409, "LetsFG asked for details this page can't collect. The travel admin has been told."
+        )
+    if not secure_store.is_configured():
+        raise BookingError(
+            409, "Passenger details can't be stored: secure storage isn't configured. Ask the admin."
+        )
+    domestic = bool(picked.get("domestic"))
+    return {
+        "domestic": domestic,
+        "intro": "LetsFG needs these to book this fare. Nothing has been booked or charged yet. "
+        "Stored encrypted and used only to book your own flights.",
+        "fields": [{**_describe(f, profile, {}, domestic), "optional": False} for f in shown],
+    }
+
+
+def save_documents(user: str, profile: dict, picked: dict, submitted: dict) -> None:
+    """Check and store the fields documents_form asked for (the Slack documents
+    modal's rules). Raises 422 with per-field errors."""
+    shown = [f for f in picked.get("missing_fields") or [] if f in tp.MODAL_FIELDS]
+    typed = {k: str(v).strip() for k, v in (submitted or {}).items() if k in shown and str(v or "").strip()}
+    res = tp.validate(
+        {**profile, **typed},
+        for_booking=True,
+        travel_date=picked.get("depart_date"),
+        last_flight_date=picked.get("last_flight_date"),
+        passport_months=_documents_months(picked),
+        also=shown,
+    )
+    errors = {}
+    for f in shown:
+        if not typed.get(f):
+            errors[f] = "Required: LetsFG needs this for this fare"
+        elif f in res.invalid:
+            errors[f] = res.invalid[f]
+    if errors:
+        raise BookingError(422, "Check the highlighted details.", field_errors=errors)
+    try:
+        secure_store.save(user, {f: res.cleaned[f] for f in shown if f in res.cleaned})
+    except secure_store.SecureStoreUnavailable:
+        raise BookingError(409, "Secure storage isn't configured. Ask the admin.") from None
+
+
 def save(user: str, profile: dict, picked: dict, submitted: dict) -> dict:
     """Validate the typed details against this trip and store them encrypted, like
     the Slack form. Returns the updated profile. Raises 422 with per-field errors."""

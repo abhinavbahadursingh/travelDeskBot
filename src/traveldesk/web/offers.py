@@ -155,6 +155,20 @@ def _fare_rules(offer: dict) -> str:
     return "Fare rules not listed"
 
 
+def _segment(seg: dict) -> dict:
+    """One outbound leg for the page's route map. Times are the airport's local time, as given."""
+    dur = seg.get("duration_seconds")
+    return {
+        "origin": str(seg.get("origin") or ""),
+        "destination": str(seg.get("destination") or ""),
+        "airline": str(seg.get("airline") or "") or None,
+        "flight_no": str(seg.get("flight_no") or "").strip() or None,
+        "departure": str(seg.get("departure") or "")[:16] or None,
+        "arrival": str(seg.get("arrival") or "")[:16] or None,
+        "duration_seconds": int(dur) if isinstance(dur, (int, float)) and dur > 0 else None,
+    }
+
+
 def card(offer: dict, tag: tuple[str, str] | None = None) -> dict:
     """What one option card on the page needs. No booking ids beyond the offer id."""
     segs = _outbound_segments(offer)
@@ -174,6 +188,7 @@ def card(offer: dict, tag: tuple[str, str] | None = None) -> dict:
         "stops": n,
         "stop_airports": [str(s.get("destination") or "") for s in segs[:-1] if s.get("destination")],
         "duration_seconds": duration_seconds(offer),
+        "segments": [_segment(s) for s in segs],
         "origin": str(first.get("origin") or ""),
         "destination": str(last.get("destination") or ""),
         "depart_at": details["depart_at"],

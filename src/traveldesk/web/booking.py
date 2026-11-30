@@ -1,11 +1,14 @@
 """Travellers, and the web's ways into the booking flow:
 
   * send_to_slack     — post the standard Slack card; confirm in Slack or on the page
-  * confirm_and_book  — confirm on the page straight away (no Slack card)
+  * confirm_and_book  — confirm and book on the page; it stays there (no Slack to the traveller)
   * confirm_on_web    — confirm on the page a request already sent to Slack
+  * booking_status    — what the page polls: stage, payment link, PNR / ticket
 
 Confirming only marks the row `web_confirmed`; the Slack bot books it within
 seconds exactly as after a Slack Confirm click (slack/app.py start_web_confirmed).
+A confirm_and_book row is marked confirmed_via=web_only, so the bot sends the
+traveller nothing in Slack; its payment link and ticket are read here instead.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ import json
 import logging
 
 from traveldesk import config
-from traveldesk.booking import traveller_profile
+from traveldesk.booking import ticket_policy, traveller_profile
 from traveldesk.storage import db
 from traveldesk.web import offers as offer_logic
 from traveldesk.web import passenger, slack_out
@@ -23,7 +26,10 @@ from traveldesk.web.searches import Search
 
 __all__ = [
     "BookingError",
+    "book_group",
+    "booking_status",
     "confirm_and_book",
+    "submit_documents",
     "confirm_on_web",
     "require_traveller",
     "send_to_slack",
@@ -41,7 +47,7 @@ def travellers() -> list[dict]:
     """Everyone in travellers.json: Slack ID, name, and whether their profile can
     search (field names only, never values)."""
     out = []
-    for user, base in config.TRAVELLERS.items():
+    for user, base in list(config.refresh_travellers().items()):
         check = traveller_profile.validate(traveller_profile.load(user), for_booking=False)
         out.append(
             {
@@ -51,6 +57,8 @@ def travellers() -> list[dict]:
                 "problems": check.summary(),
                 # yes/no only: the passport number never leaves the server
                 "passport_on_file": bool(str(base.get("passport_number") or "").strip()),
+                # travel admins may add other travellers to a booking (book_group)
+                "admin": ticket_policy.is_admin(user),
             }
         )
     return sorted(out, key=lambda t: t["name"].lower())
@@ -58,7 +66,7 @@ def travellers() -> list[dict]:
 
 def require_traveller(user: str) -> dict:
     """The same checks as a Slack request before it may search."""
-    profile = traveller_profile.load(user) if user in config.TRAVELLERS else None
+    profile = traveller_profile.load(user) if user in config.refresh_travellers() else None
     if not profile:
         raise BookingError(403, "This person isn't set up in travellers.json.")
     check = traveller_profile.validate(profile, for_booking=False)
@@ -118,28 +126,208 @@ def send_to_slack(search: Search, offer_id: str, user: str, slack_client=None) -
 def confirm_and_book(
     search: Search, offer_id: str, user: str, details: dict | None = None, slack_client=None
 ) -> int:
-    """Confirm the chosen flight on the page, without a Slack card. Slack gets a
-    short note that starts the request's thread; later updates go there as usual."""
+    """Confirm the chosen flight on the page and keep it there: nothing goes to the
+    traveller's Slack. The bot books it (marked WEB_ONLY) and the page follows it,
+    payment link and ticket included, with booking_status()."""
+    del slack_client  # kept for callers; a web-only booking posts nothing to Slack
     profile, picked = _chosen(search, offer_id, user)
-    saved = _ready_to_book(user, profile, picked, details)
+    _ready_to_book(user, profile, picked, details)
     row_id, _key = db.new_request(user, search.text, config.AI_PROVIDER)
     db.update(
         row_id, status="awaiting_confirm", price=picked["price"], currency=picked["currency"], details=picked
     )
-    db.confirm_from_web(row_id, user)  # the bot books rows in this state
-    note = (
-        f":airplane: #{row_id} *{search.text}*\n{picked['summary']} · {picked['price']:.0f} {picked['currency']}\n"
-        ":white_check_mark: Confirmed on the travel desk web page. Booking it now."
-        + ("\n:lock: Passenger details saved securely." if saved else "")
+    db.confirm_from_web(row_id, user, via=db.WEB_ONLY)  # the bot books rows in this state
+    log.info("web request #%s for %s confirmed on the web page (web only)", row_id, user)
+    return row_id
+
+
+MAX_GROUP = 9  # LetsFG's per-search passenger ceiling; also keeps one click's blast radius small
+
+
+def book_group(search: Search, offer_id: str, admin: str, members: list, slack_client=None) -> list[dict]:
+    """A travel admin books the chosen flight for several travellers from travellers.json.
+
+    Each traveller gets their own booking (one passenger each, like the Slack group
+    flow), so one problem never blocks the rest:
+      * details complete for this trip → booked now, web only (pay link / ticket on the page)
+      * details missing → invited: the standard Slack confirmation card goes to them,
+        and its Confirm asks for exactly what's missing (or they confirm on the web page)
+      * not set up / already booking this trip → skipped, with the reason
+    Returns one entry per traveller: {traveller, name, booking_id, state, message}."""
+    if not ticket_policy.is_admin(admin):
+        raise BookingError(403, "Only travel admins can book for other people.")
+    if search.user != admin:
+        raise BookingError(403, "This search belongs to someone else.")
+    if search.status != "ok" or not search.search_id:
+        raise BookingError(409, "This search has no flights to book.")
+    offer = search.offer(offer_id)
+    if not offer:
+        raise BookingError(404, "That flight isn't in this search any more.")
+    people = list(dict.fromkeys(str(m) for m in members or [] if m))
+    if not people:
+        raise BookingError(400, "Choose at least one traveller.")
+    if len(people) > MAX_GROUP:
+        raise BookingError(400, f"Book at most {MAX_GROUP} travellers at once.")
+    listed = config.refresh_travellers()
+    unknown = [p for p in people if p not in listed]
+    if unknown:
+        raise BookingError(404, "Not in travellers.json: " + ", ".join(unknown))
+
+    base = offer_logic.pick_record(search.route, search.search_id, offer, offers_found=search.found)
+    admin_name = _name(listed.get(admin, {}), admin)
+    out = []
+    for member in people:
+        name = _name(listed[member], member)
+        entry = {"traveller": member, "name": name, "booking_id": None}
+        profile = traveller_profile.load(member)
+        check = traveller_profile.validate(profile, for_booking=False) if profile else None
+        if not check or not check.ok:
+            out.append({**entry, "state": "skipped",
+                        "message": "Their travellers.json entry needs fixing first"
+                        + (f": {check.summary()}." if check else ".")})  # fmt: skip
+            continue
+        dup = db.recent_pending_for(member, search.text)
+        if dup:
+            out.append({**entry, "state": "skipped", "booking_id": dup["id"],
+                        "message": f"Already has a request in flight for this (#{dup['id']}, {dup['status']})."})  # fmt: skip
+            continue
+        picked = {**base, "booked_by": admin, "passengers_requested": 1}
+        try:
+            needs = passenger.form(profile, picked)
+        except BookingError as e:  # only the admin can fix it (travellers.json / storage)
+            out.append({**entry, "state": "skipped", "message": e.message})
+            continue
+        row_id, _key = db.new_request(member, search.text, config.AI_PROVIDER)
+        db.update(
+            row_id,
+            status="awaiting_confirm",
+            price=picked["price"],
+            currency=picked["currency"],
+            details=picked,
+        )
+        if needs is None:
+            db.confirm_from_web(row_id, member, via=db.WEB_ONLY)
+            out.append({**entry, "booking_id": row_id, "state": "booking",
+                        "message": "Booking now. The payment link appears here."})  # fmt: skip
+        else:
+            out.append({**entry, "booking_id": row_id, "state": "invited",
+                        "message": _invite(row_id, member, admin_name, search.text, picked, profile, slack_client)})  # fmt: skip
+    log.info(
+        "group booking by %s for %s: %s",
+        admin,
+        ", ".join(people),
+        ", ".join(f"{e['traveller']}={e['state']}" for e in out),
     )
+    return out
+
+
+def _invite(row_id, member, admin_name, text, picked, profile, slack_client) -> str:
+    """Ask a traveller with missing details to confirm their seat: the standard Slack
+    card (Confirm collects what's missing). Returns the line the admin sees."""
     try:
         slack_client = slack_client or slack_out.client()
-        ts = slack_out.post_note(slack_client, slack_out.open_dm(slack_client, user), note)
+        dm = slack_out.open_dm(slack_client, member)
+        ts = slack_out.post_note(
+            slack_client,
+            dm,
+            f":airplane: *{admin_name}* added you to a trip: *{text}*\n"
+            "Confirm it below. You'll be asked only for the passenger details LetsFG still needs.",
+        )
         db.update(row_id, slack_thread_ts=ts)
-    except Exception as e:  # noqa: BLE001 — a missed note must not stop the booking
-        log.warning("could not post web confirmation note for #%s: %s", row_id, type(e).__name__)
-    log.info("web request #%s for %s confirmed on the web page", row_id, user)
-    return row_id
+        slack_out.post_card(
+            slack_client, row_id, member, text, picked, dm, traveller_profile.public_view(profile)
+        )
+        return "Invited: their details are missing, so they were sent the booking to confirm in Slack."
+    except Exception as e:  # noqa: BLE001 — the row stays awaiting_confirm; they can confirm on the web
+        log.warning("could not send group invite for #%s to %s: %s", row_id, member, type(e).__name__)
+        return "Their details are missing and Slack couldn't reach them. They can confirm it on the web page."
+
+
+def submit_documents(row_id: int, user: str, details: dict | None = None) -> dict:
+    """LetsFG asked for more passenger details (need_documents). Without `details`:
+    409 with `needs` (the form). With them: save encrypted and hand the row back to
+    the bot, which retries the same flight (then payment link / ticket as usual)."""
+    row = db.get(row_id)
+    if not row:
+        raise BookingError(404, "Booking not found.")
+    if row["slack_user"] != user:
+        raise BookingError(403, "Only the traveller can add their details.")
+    if row["status"] != "need_documents":
+        raise BookingError(409, f"It's {row['status'].replace('_', ' ')} now, so no details are needed.")
+    picked = json.loads(row["details"] or "{}")
+    profile = require_traveller(user)
+    if not details:
+        raise BookingError(
+            409,
+            "Passenger details are needed to book this flight.",
+            needs=passenger.documents_form(profile, picked),
+        )
+    passenger.save_documents(user, profile, picked, details)
+    if not db.transition(row_id, "need_documents", db.WEB_DOCS_READY):
+        raise BookingError(409, "It changed meanwhile. Refresh and try again.")
+    log.info("web request #%s: missing details added on the web page by %s; retrying", row_id, user)
+    return {"booking_id": row_id, "status": db.WEB_DOCS_READY}
+
+
+# What the page says at each stage of a web booking.
+_STAGE_TEXT = {
+    "awaiting_confirm": "Waiting for confirmation.",
+    db.WEB_CONFIRMED: "Confirmed. Starting the booking…",
+    "confirmed": "Booking with the airline…",
+    "picked": "Dry run: nothing was booked (DRY_RUN=true).",
+    "awaiting_payment": "Payment needed: pay on the secure page to finish the booking.",
+    "awaiting_approval": "Approve the payment on LetsFG to finish the booking.",
+    "booking_in_progress": "Payment received. LetsFG is booking it (usually 4–11 minutes).",
+    "pending": "Booking with the airline…",
+    "completed": "Ticket issued.",
+    "need_documents": "LetsFG needs more passenger details. Add them to finish the booking.",
+    db.WEB_DOCS_READY: "Details saved. Retrying the booking…",
+    "booking_started": "Booking with the airline…",
+    "needs_attention": "This booking needs the travel admin. Nothing was booked or charged unless LetsFG says so.",
+    "payment_blocked": "Payment was blocked after repeated declines. Nothing was charged.",
+    "expired": "The payment link expired. Nothing was booked or charged.",
+    "timeout": "Still not ticketed. Check the LetsFG account or ask the travel admin.",
+    "cancelled": "Cancelled.",
+}
+# Stages after which nothing more will happen to the booking.
+_FINAL = {
+    "picked", "completed", "needs_attention", "payment_blocked", "expired",
+    "timeout", "cancelled", "failed", "no_match", "need_info", "setup_required",
+    "approval_expired", "not_started",
+}  # fmt: skip
+
+
+def booking_status(row_id: int, user: str) -> dict:
+    """The traveller's view of their booking for the page to poll: stage, the
+    payment link while it's payable, and the PNR / ticket once issued."""
+    row = db.get(row_id)
+    if not row:
+        raise BookingError(404, "Booking not found.")
+    if row["slack_user"] != user:
+        raise BookingError(403, "This booking belongs to someone else.")
+    try:
+        details = json.loads(row.get("details") or "{}")
+    except ValueError:
+        details = {}
+    status = row["status"]
+    payable = status == "awaiting_payment" and row.get("payment_status") == "awaiting_payment"
+    out = {
+        "booking_id": row_id,
+        "status": status,
+        "final": status in _FINAL,
+        "message": _STAGE_TEXT.get(status) or f"Not booked ({status.replace('_', ' ')}).",
+        "detail": details.get("message") or details.get("need_info_message") or "",
+        "summary": details.get("summary") or row.get("request") or "",
+        "price": row.get("price"),
+        "currency": row.get("currency"),
+        "pay_url": row.get("pay_url") if payable else None,
+        "pay_expires_at": row.get("pay_expires_at") if payable else None,
+        "approve_url": details.get("approve_url") if status not in _FINAL else None,
+        "pnr": row.get("pnr"),
+        "ticket_url": details.get("ticket_url") if status == "completed" else None,
+        "charged_amount": row.get("charged_amount"),
+    }
+    return out
 
 
 def _note(row: dict, text: str, slack_client=None) -> None:

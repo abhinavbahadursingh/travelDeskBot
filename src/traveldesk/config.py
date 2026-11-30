@@ -79,6 +79,31 @@ DATABASE_PATH = str(BASE / _opt("DATABASE_PATH", "traveldesk.db"))
 _travellers_file = BASE / "travellers.json"
 if not _travellers_file.exists():
     raise SystemExit("Create travellers.json (copy travellers.example.json)")
-TRAVELLERS: dict = {
-    k: v for k, v in json.loads(_travellers_file.read_text()).items() if not k.startswith("_")
-}
+
+
+def _read_travellers() -> dict:
+    return {k: v for k, v in json.loads(_travellers_file.read_text()).items() if not k.startswith("_")}
+
+
+TRAVELLERS: dict = _read_travellers()
+_travellers_mtime = _travellers_file.stat().st_mtime_ns
+
+
+def refresh_travellers() -> dict:
+    """Re-read travellers.json when it changed on disk (e.g. edited in the admin
+    panel), updating TRAVELLERS in place so every process sees the edit without a
+    restart. A file that fails to parse keeps the last good copy."""
+    global _travellers_mtime
+    try:
+        mtime = _travellers_file.stat().st_mtime_ns
+    except OSError:
+        return TRAVELLERS
+    if mtime != _travellers_mtime:
+        try:
+            data = _read_travellers()
+        except (OSError, ValueError):
+            return TRAVELLERS
+        TRAVELLERS.clear()
+        TRAVELLERS.update(data)
+        _travellers_mtime = mtime
+    return TRAVELLERS

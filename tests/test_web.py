@@ -123,6 +123,10 @@ def test_card_text():
     stop = offers.card(CHEAP_STOP)
     assert stop["stops"] == 1 and stop["stop_airports"] == ["AMD"] and stop["airline_code"] == "6E"
     assert offers.card(DIRECT)["stops"] == 0 and offers.card(DIRECT)["stop_airports"] == []
+    legs = stop["segments"]
+    assert [(g["origin"], g["destination"]) for g in legs] == [("DEL", "AMD"), ("AMD", "BOM")]
+    assert legs[0]["departure"] == "2026-12-05T" + legs[0]["departure"][11:16] and legs[0]["airline"] == "6E"
+    assert len(offers.card(DIRECT)["segments"]) == 1
     assert stop["duration_seconds"] and stop["duration_seconds"] > offers.card(DIRECT)["duration_seconds"]
 
 
@@ -254,7 +258,14 @@ def call(base, method, path, body=None):
 def test_http_search_then_send(http):
     status, people = call(http, "GET", "/api/book/travellers")
     assert status == 200 and people[0]["id"] == USER and people[0]["name"] == "Test User"
-    assert set(people[0]) == {"id", "name", "ready", "problems", "passport_on_file"}  # no profile values
+    assert set(people[0]) == {
+        "id",
+        "name",
+        "ready",
+        "problems",
+        "passport_on_file",
+        "admin",
+    }  # no profile values
     assert isinstance(people[0]["passport_on_file"], bool)
     status, job = call(
         http, "POST", "/api/book/searches", {"user": USER, "text": "DEL to BOM 5 Dec, morning"}
@@ -278,6 +289,51 @@ def test_http_errors_are_json(http):
         {"error": "Search not found or expired. Search again."},
     )
     assert call(http, "POST", "/api/book/searches", {"user": USER, "text": ""})[0] == 400
+
+
+# --- reply to a stopped search (same as a Slack thread reply) -------------------------------
+
+
+def _need_date_store():
+    """need_info until the text carries a date; records every text searched."""
+    seen = []
+
+    def runner(text):
+        seen.append(text)
+        if "5 Dec" not in text:
+            return {"status": "need_info", "message": "Which departure date?"}
+        return {"status": "ok", "route": ROUTE, "search_id": "S1", "offers": OFFERS, "found": 4}
+
+    return SearchStore(runner=runner), seen
+
+
+def test_reply_adds_the_missing_date_and_searches_again():
+    store, seen = _need_date_store()
+    api = server.Api(searches=store)
+    status, job = api.handle("POST", "/api/book/searches", {"user": USER, "text": "DEL to BOM"})
+    first = wait(store, job["id"])
+    assert first.status == "need_info" and first.to_json()["can_reply"] is True
+
+    status, job = api.handle("POST", f"/api/book/searches/{first.id}/reply", {"user": USER, "text": "5 Dec"})
+    assert status == 202 and job["id"] != first.id
+    again = wait(store, job["id"])
+    assert again.status == "ok" and again.to_json()["can_reply"] is False
+    assert seen[-1] == "DEL to BOM — 5 Dec"  # joined like the Slack follow-up
+
+
+def test_reply_is_refused_when_it_cannot_apply():
+    store, _ = _need_date_store()
+    api = server.Api(searches=store)
+    _, job = api.handle("POST", "/api/book/searches", {"user": USER, "text": "DEL to BOM"})
+    stopped = wait(store, job["id"])
+    url = f"/api/book/searches/{stopped.id}/reply"
+    assert api.handle("POST", url, {"user": USER, "text": ""})[0] == 400
+    assert api.handle("POST", url, {"user": "UOTHER", "text": "5 Dec"})[0] == 403
+    assert api.handle("POST", "/api/book/searches/missing/reply", {"user": USER, "text": "5 Dec"})[0] == 404
+
+    _, job = api.handle("POST", "/api/book/searches", {"user": USER, "text": "DEL to BOM 5 Dec"})
+    ok = wait(store, job["id"])
+    assert api.handle("POST", f"/api/book/searches/{ok.id}/reply", {"user": USER, "text": "6 Dec"})[0] == 409
 
 
 # --- confirm on the web ---------------------------------------------------------------------
@@ -351,21 +407,66 @@ def test_typed_details_are_checked_then_saved_encrypted_and_booking_proceeds(cli
     db.update(rid, status="cancelled")
 
 
-def test_confirm_and_book_here_needs_no_slack_card(client, details_ok):
+def test_confirm_and_book_here_stays_on_the_web(client, details_ok):
     rid = web_booking.confirm_and_book(done_search(), "B", USER, slack_client=client)
     r = db.get(rid)
-    assert r["status"] == "web_confirmed" and r["approver"] == USER and r["slack_thread_ts"] == "5.0"
-    assert r["manager_message_ts"] is None  # no card to click
-    (note,) = texts(client)
-    assert f"#{rid}" in note and "Confirmed on the travel desk web page" in note
+    assert r["status"] == "web_confirmed" and r["approver"] == USER
+    assert r["confirmed_via"] == db.WEB_ONLY
+    assert r["manager_message_ts"] is None and r["slack_thread_ts"] is None  # no card, no thread
+    client.chat_postMessage.assert_not_called()
+    client.conversations_open.assert_not_called()
     db.update(rid, status="cancelled")
 
 
-def test_confirm_and_book_here_still_books_if_the_slack_note_fails(client, details_ok):
-    client.chat_postMessage.side_effect = RuntimeError("slack down")
-    rid = web_booking.confirm_and_book(done_search(), "B", USER, slack_client=client)
-    assert db.get(rid)["status"] == "web_confirmed"
+def test_booking_status_shows_the_pay_link_then_the_ticket(details_ok):
+    rid = web_booking.confirm_and_book(done_search(), "B", USER)
+    out = web_booking.booking_status(rid, USER)
+    assert out["status"] == "web_confirmed" and not out["final"] and out["pay_url"] is None
+
+    db.update(rid, status="awaiting_payment", payment_status="awaiting_payment",
+              pay_url="https://letsfg.example/pay/1", pay_expires_at="2026-12-01T10:00:00+00:00")  # fmt: skip
+    out = web_booking.booking_status(rid, USER)
+    assert out["pay_url"] == "https://letsfg.example/pay/1" and "Payment needed" in out["message"]
+
+    db.update(rid, status="completed", payment_status="paid", pnr="ABC123",
+              details={"summary": "DEL→BOM", "ticket_url": "https://t.example/1"})  # fmt: skip
+    out = web_booking.booking_status(rid, USER)
+    assert out["final"] and out["pnr"] == "ABC123" and out["ticket_url"] == "https://t.example/1"
+    assert out["pay_url"] is None  # paid: the link is no longer offered
+    with pytest.raises(BookingError) as e:
+        web_booking.booking_status(rid, "USOMEONE")
+    assert e.value.status == 403
+
+
+def test_web_only_pay_link_reaches_the_page_not_slack(client, details_ok, monkeypatch):
+    monkeypatch.setattr(bot_app, "watch_payment", lambda *a: None)
+    rid = web_booking.confirm_and_book(done_search(), "B", USER)
+    row = db.get(rid)
+    quiet = bot_app._client_for(client, row)
+    result = {"status": "payment_link", "pay_url": "https://letsfg.example/pay/9", "booking_ref": "BK9"}
+    bot_app._handle_book_result(quiet, rid, USER, None, json.loads(row["details"]), result)
+    client.chat_postMessage.assert_not_called()  # the traveller is the approver: nothing in Slack
+    assert web_booking.booking_status(rid, USER)["pay_url"] == "https://letsfg.example/pay/9"
     db.update(rid, status="cancelled")
+
+
+def test_http_booking_status_needs_the_traveller(http, details_ok):
+    rid = web_booking.confirm_and_book(done_search(), "B", USER)
+    status, out = call(http, "GET", f"/api/book/bookings/{rid}?user={USER}")
+    assert status == 200 and out["booking_id"] == rid and out["status"] == "web_confirmed"
+    assert call(http, "GET", f"/api/book/bookings/{rid}?user=USOMEONE")[0] == 403
+    assert call(http, "GET", f"/api/book/bookings/{rid}")[0] == 403
+    db.update(rid, status="cancelled")
+
+
+def test_quiet_client_still_reaches_other_people(client):
+    quiet = bot_app._QuietForTraveller(client, USER)
+    assert quiet.conversations_open(users=USER)["channel"]["id"] is None
+    quiet.chat_postMessage(channel=None, text="x")
+    client.chat_postMessage.assert_not_called()
+    quiet.conversations_open(users="UADMIN")
+    quiet.chat_postMessage(channel="D-UADMIN", text="escalation")
+    assert client.chat_postMessage.call_args.kwargs["channel"] == "D-UADMIN"
 
 
 def test_bot_books_a_cardless_web_booking_without_a_second_note(client, monkeypatch, details_ok):
@@ -455,3 +556,157 @@ def test_missing_fare_rules_are_never_guessed():
     rows = {r["label"]: r["value"] for r in offers.card({**FLEX, "conditions": {}})["fare_conditions"]}
     for label in ("Cancel & refund before departure", "Change before departure", "No-show", "Checked bag"):
         assert rows[label].startswith("Not provided by the seller")
+
+
+# --- LetsFG asked for more details: add them on the web ---------------------------------------
+
+
+def docs_row(missing=("passport_issue",), user=USER):
+    rid = web_booking.confirm_and_book(done_search(), "B", user)
+    picked = json.loads(db.get(rid)["details"])
+    db.update(rid, status="need_documents", details={**picked, "missing_fields": list(missing)})
+    return rid
+
+
+def test_documents_without_details_return_the_form(details_ok, monkeypatch):
+    monkeypatch.setattr(secure_store, "is_configured", lambda: True)
+    rid = docs_row()
+    with pytest.raises(BookingError) as e:
+        web_booking.submit_documents(rid, USER)
+    assert e.value.status == 409
+    (field,) = e.value.extra["needs"]["fields"]
+    assert field["name"] == "passport_issue" and field["kind"] == "date" and field["optional"] is False
+    assert "value" not in field
+    db.update(rid, status="cancelled")
+
+
+def test_documents_are_checked_saved_and_handed_back_to_the_bot(details_ok, monkeypatch):
+    saved = {}
+    monkeypatch.setattr(secure_store, "save", lambda user, values: saved.update(values))
+    rid = docs_row()
+    with pytest.raises(BookingError) as e:
+        web_booking.submit_documents(rid, USER, {"passport_issue": "not a date"})
+    assert e.value.status == 422 and "passport_issue" in e.value.extra["field_errors"]
+    assert db.get(rid)["status"] == "need_documents"
+
+    out = web_booking.submit_documents(rid, USER, {"passport_issue": "2020-01-15"})
+    assert out == {"booking_id": rid, "status": db.WEB_DOCS_READY}
+    assert saved == {"passport_issue": "2020-01-15"}
+    assert "Retrying" in web_booking.booking_status(rid, USER)["message"]
+    with pytest.raises(BookingError) as e:
+        web_booking.submit_documents(rid, USER, {"passport_issue": "2020-01-15"})
+    assert e.value.status == 409  # already handed back
+    db.update(rid, status="cancelled")
+
+
+def test_only_the_traveller_adds_documents(details_ok):
+    rid = docs_row()
+    with pytest.raises(BookingError) as e:
+        web_booking.submit_documents(rid, "USOMEONE", {"passport_issue": "2020-01-15"})
+    assert e.value.status == 403
+    db.update(rid, status="cancelled")
+
+
+def test_bot_retries_a_web_docs_row_quietly(client, details_ok, monkeypatch):
+    retried = []
+    monkeypatch.setattr(bot_app, "run_document_retry", lambda *a: retried.append(a))
+    rid = docs_row()
+    db.update(rid, status=db.WEB_DOCS_READY)
+    assert bot_app.start_web_document_retries(client) == 1
+    for _ in range(100):
+        if retried:
+            break
+        time.sleep(0.01)
+    (c, row_id, user) = retried[0]
+    assert (row_id, user) == (rid, USER) and isinstance(c, bot_app._QuietForTraveller)
+    assert db.get(rid)["status"] == "need_documents"  # run_document_retry takes it from here
+    assert bot_app.start_web_document_retries(client) == 0
+    db.update(rid, status="cancelled")
+
+
+# --- travel admin books for several travellers ----------------------------------------------
+
+ADMIN, MATE, NEW = USER, "UMATE", "UNEWBIE"  # USER is made admin per test
+
+
+@pytest.fixture
+def group(monkeypatch):
+    """USER is a travel admin; MATE has full details; NEW still needs some."""
+    from traveldesk import config
+    from traveldesk.booking import traveller_profile
+
+    monkeypatch.setattr(config, "TRAVEL_ADMINS", [ADMIN])
+    people = {
+        ADMIN: {"given_name": "Test", "family_name": "User"},
+        MATE: {"given_name": "Asha", "family_name": "Rao"},
+        NEW: {"given_name": "Ravi", "family_name": "Kumar"},
+    }
+    monkeypatch.setattr(config, "refresh_travellers", lambda: people)
+    monkeypatch.setattr(
+        traveller_profile,
+        "load",
+        lambda u: {**people[u], "email": "x@example.com", "phone": "+910000000000"} if u in people else None,
+    )
+    monkeypatch.setattr(
+        passenger,
+        "form",
+        lambda profile, picked: (
+            {"fields": [{"name": "date_of_birth"}]} if profile["given_name"] == "Ravi" else None
+        ),
+    )
+    return people
+
+
+def test_admin_books_ready_travellers_and_invites_the_rest(client, group, monkeypatch):
+    cards = []
+    monkeypatch.setattr("traveldesk.slack.app._post_confirmation_card", lambda *a: cards.append(a))
+    out = web_booking.book_group(done_search(), "B", ADMIN, [ADMIN, MATE, NEW, MATE], slack_client=client)
+    states = {e["traveller"]: e["state"] for e in out}
+    assert states == {ADMIN: "booking", MATE: "booking", NEW: "invited"}  # duplicate MATE ignored
+    mate = db.get(next(e["booking_id"] for e in out if e["traveller"] == MATE))
+    assert (
+        mate["slack_user"] == MATE
+        and mate["status"] == "web_confirmed"
+        and mate["confirmed_via"] == db.WEB_ONLY
+    )
+    assert json.loads(mate["details"])["booked_by"] == ADMIN
+    invited = db.get(next(e["booking_id"] for e in out if e["traveller"] == NEW))
+    assert invited["status"] == "awaiting_confirm"
+    assert len(cards) == 1 and cards[0][2] == NEW  # only the invitee hears from Slack
+    assert "added you to a trip" in client.chat_postMessage.call_args.kwargs["text"]
+    for e in out:
+        db.update(e["booking_id"], status="cancelled")
+
+
+def test_only_admins_book_for_others(client, group, monkeypatch):
+    from traveldesk import config
+
+    monkeypatch.setattr(config, "TRAVEL_ADMINS", [])
+    with pytest.raises(BookingError) as e:
+        web_booking.book_group(done_search(), "B", ADMIN, [MATE], slack_client=client)
+    assert e.value.status == 403 and "travel admins" in e.value.message
+
+
+def test_group_refuses_unknown_people_and_skips_duplicates(client, group):
+    with pytest.raises(BookingError) as e:
+        web_booking.book_group(done_search(), "B", ADMIN, [MATE, "UNOBODY"], slack_client=client)
+    assert e.value.status == 404 and "UNOBODY" in e.value.message
+    (first,) = web_booking.book_group(done_search(), "B", ADMIN, [MATE], slack_client=client)
+    (again,) = web_booking.book_group(done_search(), "B", ADMIN, [MATE], slack_client=client)
+    assert again["state"] == "skipped" and f"#{first['booking_id']}" in again["message"]
+    db.update(first["booking_id"], status="cancelled")
+
+
+def test_http_group_booking(http, group):
+    status, job = call(http, "POST", "/api/book/searches", {"user": ADMIN, "text": "DEL to BOM 5 Dec"})
+    for _ in range(200):
+        status, job = call(http, "GET", f"/api/book/searches/{job['id']}")
+        if job["status"] != "running":
+            break
+        time.sleep(0.01)
+    status, out = call(http, "POST", "/api/book/group-bookings",
+                       {"user": ADMIN, "search": job["id"], "offer": "B", "travellers": [MATE]})  # fmt: skip
+    assert status == 201 and out["bookings"][0]["state"] == "booking"
+    db.update(out["bookings"][0]["booking_id"], status="cancelled")
+    assert call(http, "POST", "/api/book/group-bookings",
+                {"user": ADMIN, "search": job["id"], "offer": "B", "travellers": "UMATE"})[0] == 400  # fmt: skip

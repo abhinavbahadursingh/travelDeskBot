@@ -365,7 +365,7 @@ def full_given_name(profile: dict) -> str:
 
 
 def _from_json(slack_user: str) -> dict | None:
-    entry = config.TRAVELLERS.get(slack_user)
+    entry = config.refresh_travellers().get(slack_user)
     if not isinstance(entry, dict):
         return None
     out = {k: v for k, v in entry.items() if not _blank(v)}

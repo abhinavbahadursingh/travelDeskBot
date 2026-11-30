@@ -1,269 +1,229 @@
 # TravelDesk Slack bot
 
-`/traveldesk Delhi to Mumbai Tuesday morning` → the bot finds real fares on
-LetsFG, picks one by the company rule, asks **you** (the requester) to
-confirm in Slack, and sends the PNR back once the ticket is issued.
+`/traveldesk Delhi to Mumbai Tuesday morning` → the bot searches live fares on
+LetsFG, Claude picks one by the company rule, the **requester** confirms in
+Slack (or on the `/book` web page), and the PNR comes back once the ticket is
+issued.
 
 ```
-Slack /traveldesk ──► app.py ──► Claude (Haiku/Sonnet) ──► LetsFG (MCP)
-         ▲                │                                        │
-         │                ▼                                        │
-         │    Confirm / Cancel buttons sent to the requester       │
-         │                │                                        │
-         └── PNR / payment link / status (Slack DM) ◄──────────────┘
+Slack /traveldesk or DM ─┐
+                         ├─► slack/app.py ─► Claude (Haiku/Sonnet) picks ─► LetsFG REST (search)
+/book web page ──────────┘        │
+                                  ▼
+               Confirm card (Slack DM) or Confirm & book (web)
+                                  │
+                                  ▼
+          booking/letsfg_booking.py (Python, never the AI) ─► LetsFG REST (book, status, pay link)
+                                  │
+                                  ▼
+             PNR / pay link / status ─► Slack DM or the web page
 ```
 
-**Flight booking only.** No hotels, no trains, no manager-approval workflow.
-The requesting employee is the booking authority — they see the picked
-offer in DM, click **Confirm & book**, and the booking runs under their
-Slack identity.
+**Flights only.** No hotels, no trains, no manager-approval chain. The
+traveller approves their own booking; travel admins approve group price rises
+and can be sent pay links.
 
-## Files
+## Layout
 
-| File | What it does |
+| Path | What it does |
 |---|---|
-| `app.py` | Slack bot: slash command, employee confirmation card, polling |
-| `agent.py` | Picks the provider based on `AI_PROVIDER` |
-| `claude_agent.py` | Claude with intelligent **Haiku ↔ Sonnet routing** + usage tracking |
-| `groq_agent.py` | Groq fallback: real tool-calling against LetsFG MCP |
-| `mcp_client.py` | Minimal MCP Streamable-HTTP client (used by the Groq path) |
-| `config.py` | Reads `.env` and `travellers.json` |
-| `db.py` | SQLite log: `bookings` + `ai_usage` (tokens, cost) |
-| `tests/` | `pytest` unit tests (no network, no real bookings) |
-| `travellers.example.json` | Slack user → traveller name/email/phone |
-| `com.traveldesk.bot.plist` | Keeps the bot running on the Mac mini |
+| `src/traveldesk/__main__.py` | `python -m traveldesk` — starts the Slack bot |
+| `src/traveldesk/slack/app.py` | Slash command, DMs, confirm cards, passenger-details forms, polling, pay links |
+| `src/traveldesk/agents/claude_agent.py` | Claude: route extraction, flight pick, Haiku ↔ Sonnet routing, usage tracking |
+| `src/traveldesk/clients/letsfg_rest.py` | LetsFG Developer REST API: search, book, status, pay links |
+| `src/traveldesk/booking/` | Deterministic booking, traveller profiles, passport checks, domestic detection, ticket policy |
+| `src/traveldesk/web/` | JSON API for the `/book` page and the admin panel (`python -m traveldesk.web`) |
+| `src/traveldesk/storage/` | SQLite `bookings` + `ai_usage`, encrypted secure store for passport/DOB |
+| `src/traveldesk/ops/` | Ledger, watchdog, digest, group booking, GST, invoices, scheduler (see below) |
+| `src/traveldesk/config.py` | Reads `.env` and `travellers.json` from the project root |
+| `migrations/` | Alembic migrations for the `ops_*` tables |
+| `deploy/launchd/` | `launchd` plists for the bot and the ops scheduler |
+| `tests/` | pytest, no network |
+| `travellers.example.json` | Slack user → traveller profile |
+
+The project root is `$TRAVELDESK_HOME` if set, else the current folder.
+
+The web front end (dashboard `/`, booking `/book`, GST `/gst`) lives in the
+sibling `traveldeskbot-UI` repo; its Vite server proxies `/api/book` and
+`/api/admin` to `python -m traveldesk.web`.
 
 ## 1. Create the Slack app
 
 1. <https://api.slack.com/apps> → **Create New App** → **From scratch**.
-2. **Socket Mode** → turn on → create an app-level token with scope
-   `connections:write` → `SLACK_APP_TOKEN` (`xapp-…`).
-3. **Slash Commands** → create `/traveldesk`.
-4. **Interactivity & Shortcuts** → turn **on** (required for the confirmation
-   buttons). No Request URL needed with Socket Mode.
-5. **OAuth & Permissions** → Bot Token Scopes: `commands`, `chat:write`,
-   `im:write`, `users:read`.
-6. **App Home** → enable the **Messages tab**.
-7. **Install to Workspace** → copy **Bot User OAuth Token** (`xoxb-…`) into
-   `SLACK_BOT_TOKEN`.
+2. **Socket Mode** → on → app-level token with `connections:write` →
+   `SLACK_APP_TOKEN` (`xapp-…`).
+3. **Slash Commands** → create `/traveldesk`; turn on **Escape channels,
+   users, and links** (needed for group booking `for @asha @ravi`).
+4. **Interactivity & Shortcuts** → on. No Request URL needed with Socket Mode.
+5. **OAuth & Permissions** → bot scopes `commands`, `chat:write`, `im:write`,
+   `users:read`.
+6. **App Home** → enable the **Messages tab** (DMs to the bot work like the
+   slash command).
+7. **Install to Workspace** → copy the **Bot User OAuth Token** (`xoxb-…`)
+   into `SLACK_BOT_TOKEN`.
+8. For ops alerts: create `#travel-ops` and `/invite @TravelDesk`.
 
-No manager role, admin dashboard or approver list is required.
+## 2. Claude
 
-## 2. AI provider — Claude with intelligent routing
+`ANTHROPIC_API_KEY` is required. Each task goes to the smallest capable model:
 
-Claude is the primary provider (`AI_PROVIDER=claude` in `.env`). Each API
-call is routed to the smallest capable model:
+| Task | Model |
+|---|---|
+| Complexity classification, route/airport extraction | Haiku |
+| Picking a flight from the results | Sonnet |
+| Multi-city, ambiguous or flexible requests; retry when airport codes look wrong | Sonnet |
 
-| Task | Model | Why |
-|---|---|---|
-| Intent / complexity classification | **Haiku** | fast binary decision |
-| Airport lookup, data extraction, formatting | **Haiku** | small, cheap |
-| Booking-status polling | **Haiku** | one tool call, no reasoning |
-| Picking a flight from a ranked list | **Sonnet** | rule-following |
-| Multi-city, ambiguous, flexible search | **Sonnet** | real reasoning |
-| Any `book_flight` call | **Sonnet** | payment-affecting, never delegated |
+A Haiku classifier with regex fast-paths decides. Model IDs are set by
+`CLAUDE_HAIKU_MODEL` / `CLAUDE_SONNET_MODEL`. Every call is logged in the
+`ai_usage` table with tokens and an estimated USD cost.
 
-Routing is driven by `claude_agent._classify_complexity` (a short Haiku
-call) with cheap regex fast-paths for obviously-simple / obviously-complex
-requests, so the classifier itself is rarely the bottleneck.
+**The AI never touches money.** Claude only returns the chosen offer.
+Search, booking, status checks and the passenger payload are plain Python.
 
-**Fallback.** `CLAUDE_FALLBACK=true` (default) means Sonnet → Haiku (or
-vice-versa) on a rate limit / overload / transient 5xx, once per task.
+## 3. LetsFG
 
-**Usage tracking.** Every call records model, task kind, input / output
-tokens, cache tokens and an estimated USD cost in the `ai_usage` table.
-`db.usage_totals()` returns the aggregate.
-
-**Groq fallback.** `AI_PROVIDER=groq` switches to the Llama-on-Groq path.
-For safety, Groq is never given `book_flight` or `get_flight_booking` —
-those are called deterministically from Python after the employee confirms.
-Set a model listed as *tool-calling capable* at
-<https://console.groq.com/docs/models>.
-
-## 3. LetsFG token
-
-Email **adam@letsfg.co** for an MCP server URL + token for your own app
-(MCP connector / HTTP). Ask whether their MCP supports OAuth 2.1 Dynamic
-Client Registration — the current code uses the static Bearer token because
-that is what LetsFG exposes today.
-
-Put the URL and token in `LETSFG_MCP_URL` / `LETSFG_TOKEN`.
-
-The current code calls these LetsFG tools (verified names from the MCP
-server — adjust `claude_agent.SEARCH_TOOLS` / `BOOK_TOOLS` and
-`groq_agent._TOOLS` if LetsFG renames one):
-
-- `find_airports`, `search_flights`, `get_flight_results`,
-  `get_flight_details` — search
-- `book_flight`, `get_flight_booking`, `stop_flight_booking` — booking
-
-Nothing else is enabled — no hotels, no payment-method edits, no profile
-changes.
+Get a Developer REST API key at letsfg.co → developers and put it in
+`LETSFG_API_KEY` (`LETSFG_TOKEN` is still accepted). Set up the LetsFG account
+once on letsfg.co (saved card). If the card is declined or none is saved, the
+bot sends a **Pay now** link to the traveller or to
+`PAYMENT_APPROVER_SLACK_IDS`.
 
 ## 4. Install & run
 
-```bash
-cd ~/traveldesk-bot
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env            # fill in the values
-cp travellers.example.json travellers.json   # add your team
+Python 3.12.
 
-# Keep DRY_RUN=true for the first run.
-python app.py
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.lock && pip install -e .
+cp .env.example .env                         # fill in; keep DRY_RUN=true at first
+cp travellers.example.json travellers.json   # add your team
+alembic upgrade head                         # ops_* tables
+
+python -m traveldesk                         # Slack bot
+python -m traveldesk.web                     # /book + admin API on 127.0.0.1:8787
+python -m traveldesk.ops.scheduler           # watchdog, digest, group polling
 ```
 
 In Slack: `/traveldesk help`, then `/traveldesk Delhi to Mumbai next Tuesday morning`.
 
-**Switching providers**
+**Admin panel.** The web service has an admin login for managing travellers
+(contact details in `travellers.json`, passport/DOB etc. in the encrypted
+store — write-only, never returned). On first use it creates **admin / admin**;
+change it straight away:
+
 ```bash
-# Edit .env → AI_PROVIDER=claude (or groq), save, then:
-launchctl kickstart -k gui/$(id -u)/com.traveldesk.bot    # or re-run python app.py
+python -m traveldesk.web.admin_auth admin
 ```
 
-**Inspect logs and costs**
+Edits to `travellers.json` made in the panel are picked up by the bot without
+a restart.
+
+**Logs and data**
 ```bash
-tail -f ~/traveldesk-bot/bot.log
-
-# Latest bookings
-sqlite3 ~/traveldesk-bot/traveldesk.db \
-  'SELECT id, status, provider, price, pnr FROM bookings ORDER BY id DESC LIMIT 20;'
-
-# Model usage and estimated cost
-sqlite3 ~/traveldesk-bot/traveldesk.db \
-  'SELECT model, task_kind, SUM(input_tokens) AS inp, SUM(output_tokens) AS outp,
-          ROUND(SUM(est_cost_usd), 4) AS usd FROM ai_usage GROUP BY model, task_kind;'
+tail -f bot.log
+sqlite3 traveldesk.db 'SELECT id, status, price, pnr FROM bookings ORDER BY id DESC LIMIT 20;'
+sqlite3 traveldesk.db 'SELECT model, task_kind, SUM(input_tokens), SUM(output_tokens),
+  ROUND(SUM(est_cost_usd), 4) FROM ai_usage GROUP BY model, task_kind;'
 ```
 
-**Run tests**
+**Tests**
 ```bash
+pip install -r requirements-dev.lock
 pytest -q
 ```
-Tests never hit Slack, Groq, Claude or LetsFG — all external calls are
-stubbed, and `DRY_RUN=true` is forced in the test environment.
+Tests never call Slack, Claude or LetsFG and never read the real `.env` or
+`travellers.json`.
 
 ## 5. Keep it running 24/7
 
 ```bash
-# edit the paths in the plist first (username / folder)
-cp com.traveldesk.bot.plist ~/Library/LaunchAgents/
+# the plists contain absolute paths — edit them if the project moves
+cp deploy/launchd/com.traveldesk.bot.plist deploy/launchd/com.traveldesk.ops.plist ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/com.traveldesk.bot.plist
-tail -f ~/traveldesk-bot/bot.log
+launchctl load ~/Library/LaunchAgents/com.traveldesk.ops.plist
+launchctl kickstart -k gui/$(id -u)/com.traveldesk.bot   # restart after a .env change
 ```
-
-Stop: `launchctl unload ~/Library/LaunchAgents/com.traveldesk.bot.plist`
 
 ## How the flow behaves
 
-1. Employee runs `/traveldesk …`.
-2. The provider searches LetsFG and picks one offer by `BOOKING_RULE` /
-   `MAX_PRICE`. (Claude: Haiku for extraction, Sonnet for the pick.)
-3. A Block Kit card goes to the **requesting employee** in their DM with
-   **Confirm & book** / **Cancel** buttons.
-4. Only that employee can click — any other user gets an ephemeral
-   "not authorized" message and the DB row is unchanged.
-5. A single atomic SQL update wins the click. Duplicate clicks or Slack
-   event retries see "already confirmed/cancelled" and change nothing.
-6. On confirm, the booking tool is called. If LetsFG returns an approval
-   URL it is posted to the employee. **The bot never claims payment
-   succeeded until LetsFG returns a `completed` status with a PNR.**
-7. Status polling every `POLL_SECONDS` for up to `POLL_MAX_MINUTES`.
-   Final states handled: `completed`, `failed`, `approval_expired`,
-   `not_started`, `needs_attention`, `cancelled`, timeout.
-8. On process restart, any row with a `booking_ref` and non-terminal
-   status is automatically picked back up (`_resume_unfinished_bookings`).
+1. Employee runs `/traveldesk …`, DMs the bot, or searches on `/book`.
+2. Checks: the employee has a traveller profile; near-duplicate requests
+   within 5 minutes are blocked.
+3. Claude extracts the route, Python searches LetsFG, Claude picks one offer
+   by `BOOKING_RULE` / `MAX_PRICE`. Missing info or no match → the bot says
+   so in the thread and a reply refines the search.
+4. A card goes to the **requester's** DM with flight, price, fare rules and
+   **Confirm & book** / **Cancel**. Only the requester can click; an atomic
+   DB claim ignores duplicate clicks and Slack retries. On the web page the
+   requester can confirm directly instead.
+5. Missing passenger or passport details are collected in a private Slack
+   form (or on the web page) and stored encrypted. No passport → other flights
+   within ± `ALT_WINDOW_HOURS`, or a hand-off to the travel admins.
+6. Python books through LetsFG with an idempotency key. A changed or expired
+   fare is re-checked and re-approved. A declined card → pay link.
+7. Status is polled every `POLL_SECONDS` for up to `POLL_MAX_MINUTES`. **The
+   bot never says a ticket is issued until LetsFG returns a PNR.** A
+   web-only booking reports on the web page instead of Slack.
+8. On restart, in-flight bookings are picked up again
+   (`_resume_unfinished_bookings`).
 
 ## Safety switches
 
-- `DRY_RUN=true` — search and pick only; `book_flight` is never called.
-- Near-duplicate request from the same user within 5 minutes → blocked.
-- Only the requester can confirm their own booking.
-- Duplicate click / Slack retry → ignored atomically (DB `claim_decision`).
-- Groq model is never given `book_flight` or `get_flight_booking`.
-- Payment-affecting calls always run on Sonnet, never Haiku.
-- API keys and the LetsFG token are redacted from debug logs; secrets
-  stay out of Git — replace every placeholder in `.env.example`.
-- Signed Slack requests: Socket Mode authenticates every event over the
-  app-level WebSocket, so no HTTP signature verification is needed here.
+- `DRY_RUN=true` — search and pick only; nothing is booked.
+- Only the requester can confirm their own booking; duplicate clicks are no-ops.
+- Booking calls are plain Python with idempotency keys, never the AI.
+- Passport and DOB are encrypted at rest (`TRAVELDESK_DATA_KEY`) and never
+  sent to Claude.
+- The web service binds to `127.0.0.1` only; `/book` has no login (admin
+  routes do).
 
-## Required `.env` variables
+## `.env`
+
+`.env.example` lists every setting with comments. The main ones:
 
 | Variable | Required | Default | Notes |
 |---|---|---|---|
 | `SLACK_BOT_TOKEN` | yes | — | `xoxb-…` |
 | `SLACK_APP_TOKEN` | yes | — | `xapp-…`, Socket Mode |
-| `AI_PROVIDER` | no | `claude` | `claude` or `groq` |
-| `ANTHROPIC_API_KEY` | yes if Claude | — | |
+| `ANTHROPIC_API_KEY` | yes | — | |
 | `CLAUDE_HAIKU_MODEL` | no | `claude-haiku-5-5` | |
 | `CLAUDE_SONNET_MODEL` | no | `claude-sonnet-5-5` | |
-| `CLAUDE_FALLBACK` | no | `true` | Haiku ↔ Sonnet on transient errors |
-| `MCP_BETA` | no | `mcp-client-2025-11-20` | |
-| `GROQ_API_KEY` | yes if Groq | — | |
-| `GROQ_MODEL` | no | `llama-3.3-70b-versatile` | Must support tool calls |
-| `LETSFG_MCP_URL` | yes | — | From adam@letsfg.co |
-| `LETSFG_TOKEN` | yes | — | From adam@letsfg.co |
+| `LETSFG_API_KEY` | yes | — | or `LETSFG_TOKEN` |
+| `LETSFG_API_BASE` | no | `https://letsfg.co/developers/api/v1` | |
 | `CURRENCY` | no | `INR` | |
-| `BOOKING_RULE` | no | cheapest nonstop | Natural language |
-| `MAX_PRICE` | no | — | Hard per-person cap |
-| `DRY_RUN` | no | `true` | **Never auto-disable** |
-| `POLL_SECONDS` | no | `45` | |
-| `POLL_MAX_MINUTES` | no | `30` | |
-| `DATABASE_PATH` | no | `traveldesk.db` | |
+| `BOOKING_RULE` | no | cheapest nonstop economy in the window | Plain language |
+| `MAX_PRICE` | no | — | Hard cap per person |
+| `DRY_RUN` | no | `true` | Flip only for a watched live test |
+| `TRAVEL_ADMIN_SLACK_IDS` | no | — | Hand-offs; only admins can book for others |
+| `PAYMENT_APPROVER_SLACK_IDS` | no | traveller | Who gets pay links |
+| `PAY_LINK_TIMEOUT_MINUTES` | no | `60` | |
+| `ALT_WINDOW_HOURS` | no | `3` | No-passport alternatives |
+| `POLL_SECONDS` / `POLL_MAX_MINUTES` | no | `45` / `30` | |
+| `HEARTBEAT_SECONDS` | no | `300` | `0` = off |
+| `DATABASE_PATH` | no | `traveldesk.db` | Relative to the project root |
+| `TRAVELDESK_DATA_KEY` | for passport data | — | Fernet key |
+
+Ops-layer settings (`OPS_*`, `SUPPLIER`, watchdog, digest, GST) are described below.
 
 ## Remaining blockers for real bookings
 
-- A LetsFG MCP URL + token from adam@letsfg.co with `book_flight` enabled
-  for your account.
-- One-time LetsFG account setup (traveller details + saved card) on
-  letsfg.co — payment ultimately clears there.
-- Confirm whether your LetsFG account charges automatically or returns an
-  `approve_url` that the traveller still has to tap. Both are handled.
-- Verify the live LetsFG tool names once with:
-  ```
-  python -c "import mcp_client, config; \
-    print([t['name'] for t in mcp_client.MCPClient(config.LETSFG_MCP_URL, config.LETSFG_TOKEN).list_tools()])"
-  ```
-  Adjust `claude_agent.SEARCH_TOOLS` / `BOOK_TOOLS` and
-  `groq_agent._TOOLS` if names drifted, before flipping `DRY_RUN=false`.
-- For Groq: pick a model currently listed as tool-calling capable at
-  <https://console.groq.com/docs/models>.
-
-## Features verified with mocks vs live
-
-**Verified in the test suite (all mocked):**
-
-- Haiku/Sonnet routing selection and fallback
-- `/traveldesk` slash command handling
-- Employee self-confirmation flow (Confirm / Cancel)
-- Rejection of confirmation attempts from anyone but the requester
-- Duplicate-click / event-retry protection via atomic DB claim
-- DRY_RUN never books
-- Groq tool allowlist refuses `book_flight` / `get_flight_booking`
-- Startup resume of in-flight bookings
-- AI usage recording and cost estimation
-
-**Not yet verified live (requires LetsFG credentials):**
-
-- Real LetsFG `search_flights` / `book_flight` round trip
-- Real payment via `approve_url` or auto-charge
-- Real PNR delivery
+- A LetsFG Developer API key with booking enabled, and the account set up on
+  letsfg.co (saved card).
+- One watched, low-stakes live booking with `DRY_RUN=false` to verify search →
+  book → payment → PNR end to end. No real PNR has come through yet.
+- TBO supplier credentials (holds, re-quote, refunds — see `TODO(TBO)` in
+  `ops/supplier/tbo.py`).
 
 ## Safe-test checklist
 
-1. `AI_PROVIDER=claude`, `DRY_RUN=true`, `pytest -q` → all green.
-2. `AI_PROVIDER=groq`, `DRY_RUN=true`, `pytest -q` → all green.
-3. `/traveldesk DEL to BOM next Tuesday morning` → employee gets a
-   Block Kit card in DM → click Confirm → dry-run notification.
-4. Non-requester clicks the Confirm button → ephemeral
-   "not authorized"; DB unchanged.
-5. Click Confirm twice in a row → second click says "already
-   confirmed"; DB row has one `confirmed` entry.
-6. Query `ai_usage` — see Haiku vs Sonnet rows with non-zero token counts
-   and a small `est_cost_usd`.
-7. Only then, in a quiet window, flip `DRY_RUN=false`. The first live
-   booking should be a low-stakes one you are ready to let go through and
-   watch end to end.
-# travelDeskBot
+1. `DRY_RUN=true`, `pytest -q` → all green.
+2. `/traveldesk DEL to BOM next Tuesday morning` → card in DM → Confirm →
+   dry-run notice.
+3. Another user clicks Confirm → "not authorized"; DB unchanged.
+4. Confirm twice → second click says "already confirmed".
+5. `ai_usage` shows Haiku and Sonnet rows with token counts.
+6. Only then, in a quiet window, set `DRY_RUN=false` and make one low-stakes
+   booking you are ready to let go through.
 
 ## Ops layer (`traveldesk.ops`)
 
