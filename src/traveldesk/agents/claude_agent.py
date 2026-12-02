@@ -426,7 +426,12 @@ def apply_trip(ex: dict, request: str, overrides: dict | None = None) -> dict:
         "return_time_pref": ex.get("return_time_pref") or "any",
         "flex_days": ex.get("flex_days") or 0,
     }
-    hints = trip.parse_hints(request, date.fromisoformat(ex["date_from"]))
+    # "Back in 3 days" counts from the departure actually searched (the page's, if set).
+    depart_for_hints = (overrides or {}).get("depart_date") or ex["date_from"]
+    try:
+        hints = trip.parse_hints(request, date.fromisoformat(str(depart_for_hints)))
+    except ValueError:
+        hints = trip.parse_hints(request, date.fromisoformat(ex["date_from"]))
     raw |= {k: v for k, v in hints.items() if k in raw}
     if hints.get("trip_type") == trip.ONE_WAY:
         raw["return_date"] = None
@@ -460,7 +465,9 @@ def apply_trip(ex: dict, request: str, overrides: dict | None = None) -> dict:
             "need_return": raw["trip_type"] == trip.ROUND_TRIP,
             "message": str(e),
         }
-    return {**out, "trip": t.to_json(), "return_from": t.to_json()["return_date"]}
+    tj = t.to_json()
+    # A departure set in the page's options is the one searched, too.
+    return {**out, "trip": tj, "date_from": tj["depart_date"], "return_from": tj["return_date"]}
 
 
 def _passengers(value) -> int:

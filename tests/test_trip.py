@@ -267,3 +267,11 @@ def test_extraction_sends_a_json_schema(monkeypatch):
     assert schema["additionalProperties"] is False
     assert set(schema["required"]) == set(schema["properties"])
     assert schema["properties"]["trip_type"]["enum"] == ["one_way", "round_trip"]
+
+
+def test_page_departure_is_the_one_searched():
+    ex = claude_agent.apply_trip(
+        _ex(), "DEL BOM 12 Dec", {"trip_type": "round_trip", "depart_date": "2026-12-13", "return_in_days": 2}
+    )
+    assert (ex["date_from"], ex["return_from"]) == ("2026-12-13", "2026-12-15")
+    assert "depart_date" in ex["overridden"]
