@@ -84,6 +84,7 @@ class Api:
             ("POST", re.compile(r"^/api/book/group-bookings$"), self.book_group),
             ("POST", re.compile(r"^/api/book/bookings/(\d+)/documents$"), self.add_documents),
             ("POST", re.compile(r"^/api/book/requests/(\d+)/confirm$"), self.confirm_request),
+            ("POST", re.compile(r"^/api/book/bookings/(\d+)/return-leg$"), self.return_leg),
             ("POST", re.compile(r"^/api/admin/login$"), self.admin_login),
             ("GET", _ADMIN_LIST, self.admin_list),
             ("POST", _ADMIN_LIST, self.admin_create),
@@ -215,6 +216,12 @@ class Api:
     def confirm_request(self, m, body) -> Response:
         return 200, booking.confirm_on_web(
             int(m.group(1)), str(body.get("user") or ""), _details(body), self.slack_client
+        )
+
+    def return_leg(self, m, body) -> Response:
+        """Return leg of two tickets failed: retry | alternative | cancel_outbound (alerts ops)."""
+        return 200, booking.return_leg_action(
+            int(m.group(1)), str(body.get("user") or ""), str(body.get("action") or ""), self.slack_client
         )
 
     def admin_login(self, _m, body) -> Response:

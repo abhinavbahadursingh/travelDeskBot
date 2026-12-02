@@ -46,16 +46,15 @@ def _inbound_segments(offer: dict) -> list[dict]:
     return [s for s in segs or [] if isinstance(s, dict)]
 
 
-def return_leg(offer: dict) -> dict | None:
-    """The return flight of a round-trip offer, for its card; None for one way."""
-    segs = _inbound_segments(offer)
+def _leg_view(segs: list[dict], total=None) -> dict | None:
+    """One flight (a leg) for a card: times, airline, stops, duration."""
     if not segs:
         return None
     first, last = segs[0], segs[-1]
     dep, arr = _time(first.get("departure")), _time(last.get("arrival"))
-    total = (offer.get("inbound") or {}).get("total_duration_seconds")
-    if not (isinstance(total, (int, float)) and total > 0) and dep and arr:
+    if not (isinstance(total, (int, float)) and total > 0):
         total = None  # local times in two zones: no reliable difference
+    names = [str(s.get("airline_name") or s.get("airline") or "") for s in segs]
     return {
         "origin": str(first.get("origin") or ""),
         "destination": str(last.get("destination") or ""),
@@ -64,9 +63,22 @@ def return_leg(offer: dict) -> dict | None:
         "arr": _hhmm(last.get("arrival")),
         "arr_day_offset": (arr.date() - dep.date()).days if dep and arr else 0,
         "stops": len(segs) - 1,
+        "stop_airports": [str(s.get("destination") or "") for s in segs[:-1] if s.get("destination")],
         "duration": _duration_text(int(total)) if total else "",
+        "airline_name": " / ".join(dict.fromkeys(n for n in names if n)) or None,
+        "airline_code": str(first.get("airline") or "")[:3] or None,
         "segments": [_segment(s) for s in segs],
     }
+
+
+def return_leg(offer: dict) -> dict | None:
+    """The return flight of a round-trip offer, for its card; None for one way."""
+    return _leg_view(_inbound_segments(offer), (offer.get("inbound") or {}).get("total_duration_seconds"))
+
+
+def self_transfer(offer: dict) -> bool:
+    """Separate tickets inside one itinerary: bags collected and checked in again at the connection."""
+    return str(_conditions(offer).get("self_transfer") or "").lower() in ("self_transfer", "true", "yes")
 
 
 def _time(value) -> datetime | None:
@@ -247,7 +259,32 @@ def card(offer: dict, tag: tuple[str, str] | None = None) -> dict:
         "price": price(offer),
         "currency": offer.get("currency") or config.CURRENCY,
         # Round trip: the return flight (the price above covers both). Newer bot versions only.
-        "return_leg": return_leg(offer),
+        "return_leg": (back := return_leg(offer)),
+        "fare_kind": "round_trip" if back else None,
+        "separate_tickets": self_transfer(offer),
+    }
+
+
+SPLIT_ID_PREFIX = "split-"
+
+
+def split_card(split: dict) -> dict:
+    """The "2 separate tickets" option: the outbound one-way's card, with the return
+    one-way as its return leg and the two prices added up."""
+    out, back = split["outbound"], split["return"]
+    c = card(out)
+    out_p, back_p = price(out) or 0.0, price(back) or 0.0
+    choice = split.get("choice") or {}
+    return {
+        **c,
+        "id": split["id"],
+        "price": out_p + back_p,
+        "return_leg": _leg_view(_outbound_segments(back), duration_seconds(back)),
+        "fare_kind": "split",
+        "leg_prices": [out_p, back_p],
+        # Saving against the cheapest round-trip fare (None when there was none).
+        "saving": choice.get("saving"),
+        "separate_tickets": self_transfer(out) or self_transfer(back),
     }
 
 
@@ -281,4 +318,48 @@ def pick_record(route: dict, search_id: str, offer: dict, *, offers_found: int) 
         "message": "Chosen on the travel desk web page",
         "trip": route.get("trip") or {},
         **({"fare_kind": "round_trip"} if ret else {}),
+    }
+
+
+def split_record(route: dict, split: dict, *, offers_found: int) -> dict:
+    """Two one-way tickets chosen on the page, in the shape agent.pick gives a split
+    (`legs`, no top-level offer_id): the outbound is booked first, the return only
+    once the outbound is ticketed (slack.app.run_booking)."""
+    legs = []
+    for leg, offer, frm, to in (
+        ("outbound", split["outbound"], route["origin"], route["destination"]),
+        ("return", split["return"], route["destination"], route["origin"]),
+    ):
+        day = str(flight_scope.depart_at(offer) or "")[:10] or route["date_from"]
+        one_way = {"origin": frm, "destination": to, "date_from": day, "return_from": None}
+        rec = pick_record(
+            {**one_way, "passengers": route["passengers"]},
+            str(offer.get("_search_id") or ""),
+            offer,
+            offers_found=offers_found,
+        )
+        rec.pop("trip", None)
+        legs.append({**rec, "leg": leg})
+    out, back = legs
+    return {
+        "provider": config.AI_PROVIDER,
+        "backend": "rest",
+        "origin": route["origin"],
+        "destination": route["destination"],
+        "depart_date": route["date_from"],
+        "return_from": route["return_from"],
+        "passengers_requested": route["passengers"],
+        "offers_found": offers_found,
+        "status": "picked",
+        "model": "web",
+        "fare_kind": "split",
+        "fare_choice": split.get("choice") or {},
+        "legs": legs,
+        "summary": f"{out['summary']}\n{back['summary']}",
+        "price": (out["price"] or 0.0) + (back["price"] or 0.0),
+        "currency": out["currency"],
+        "domestic": bool(out.get("domestic")) and bool(back.get("domestic")),
+        "last_flight_date": back.get("last_flight_date") or route["return_from"],
+        "message": "Chosen on the travel desk web page: two one-way tickets",
+        "trip": route.get("trip") or {},
     }

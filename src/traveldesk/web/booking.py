@@ -32,6 +32,7 @@ __all__ = [
     "submit_documents",
     "confirm_on_web",
     "require_traveller",
+    "return_leg_action",
     "send_to_slack",
     "travellers",
 ]
@@ -83,7 +84,8 @@ def _chosen(search: Search, offer_id: str, user: str) -> tuple[dict, dict]:
         raise BookingError(403, "This search belongs to someone else.")
     if search.status != "ok" or not search.search_id:
         raise BookingError(409, "This search has no flights to book.")
-    offer = search.offer(offer_id)
+    split = search.is_split(offer_id)
+    offer = search.split if split else search.offer(offer_id)
     if not offer:
         raise BookingError(404, "That flight isn't in this search any more.")
     profile = require_traveller(user)
@@ -92,6 +94,8 @@ def _chosen(search: Search, offer_id: str, user: str) -> tuple[dict, dict]:
         raise BookingError(
             409, f"You already have a request in flight for this (#{dup['id']}, {dup['status']})."
         )
+    if split:  # two one-way tickets: outbound first, then the return
+        return profile, offer_logic.split_record(search.route, offer, offers_found=search.found)
     return profile, offer_logic.pick_record(search.route, search.search_id, offer, offers_found=search.found)
 
 
@@ -182,6 +186,8 @@ def book_group(search: Search, offer_id: str, admin: str, members: list, slack_c
         raise BookingError(403, "This search belongs to someone else.")
     if search.status != "ok" or not search.search_id:
         raise BookingError(409, "This search has no flights to book.")
+    if search.is_split(offer_id):
+        raise BookingError(409, "Two separate tickets can't be booked for a group. Pick a round-trip fare.")
     offer = search.offer(offer_id)
     if not offer:
         raise BookingError(404, "That flight isn't in this search any more.")
@@ -387,3 +393,47 @@ def confirm_on_web(row_id: int, user: str, details: dict | None = None, slack_cl
         _note(row, ":lock: Passenger details saved securely on the travel desk website.", slack_client)
     log.info("web request #%s confirmed on the web page by %s", row_id, user)
     return {"booking_id": row_id, "status": db.WEB_CONFIRMED}
+
+
+# The return of two one-way tickets could not be booked after the outbound was issued.
+RETURN_FAILED = ("failed", "no_match", "need_info", "setup_required", "needs_attention")
+RETURN_ACTIONS = ("retry", "alternative", "cancel_outbound")
+_DECIDED = "The return flight isn't waiting for a decision any more."
+
+
+def return_leg_action(row_id: int, user: str, action: str, slack_client=None) -> dict:
+    """The page's choices when the return leg failed, as in Slack: retry it, search
+    another return flight, or ask the travel desk to cancel the outbound (it alerts
+    ops; nothing is cancelled automatically: LetsFG has no cancel call)."""
+    if action not in RETURN_ACTIONS:
+        raise BookingError(400, "`action` must be retry, alternative or cancel_outbound.")
+    row = db.get(row_id)
+    if not row:
+        raise BookingError(404, "Booking not found.")
+    if row["slack_user"] != user:
+        raise BookingError(403, "This booking belongs to someone else.")
+    if row.get("leg") != "return":
+        raise BookingError(409, "This booking isn't the return flight of two separate tickets.")
+    if action == "retry":
+        # The bot books web_confirmed rows within seconds (slack.app.start_web_confirmed).
+        if not db.claim_status(row_id, RETURN_FAILED, db.WEB_CONFIRMED):
+            raise BookingError(409, _DECIDED)
+        log.info("web: retrying return leg row %s for %s", row_id, user)
+        return {"booking_id": row_id, "status": db.WEB_CONFIRMED}
+    if action == "alternative":
+        if not db.claim_status(row_id, RETURN_FAILED, "replaced"):
+            raise BookingError(409, _DECIDED)
+        d = json.loads(row.get("details") or "{}")
+        text = f"{d.get('origin')} to {d.get('destination')} {d.get('depart_date')} one way"
+        return {"booking_id": row_id, "status": "replaced", "search_text": text}
+    if not db.claim_status(row_id, RETURN_FAILED, "cancelled"):
+        raise BookingError(409, _DECIDED)
+    from traveldesk.slack import app as slack_app  # the bot's own alerts, as the Slack button
+
+    try:
+        told = slack_app.ask_ops_to_cancel_outbound(slack_client or slack_out.client(), db.get(row_id))
+    except Exception as e:  # noqa: BLE001 — the decision is recorded; ops can still be told by hand
+        log.warning("could not alert ops about the outbound of row %s: %s", row_id, type(e).__name__)
+        told = False
+    log.warning("web: %s asks to cancel the outbound of return row %s (ops told: %s)", user, row_id, told)
+    return {"booking_id": row_id, "status": "cancelled", "ops_told": told}

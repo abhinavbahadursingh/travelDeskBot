@@ -8,6 +8,7 @@ traveller chooses from the picks instead.
 
 from __future__ import annotations
 
+import inspect
 import logging
 import secrets
 import threading
@@ -34,29 +35,102 @@ def follow_up_text(original: str, reply: str) -> str:
     return f"{original} — {reply}"
 
 
-def find_offers(text: str, trip_overrides: dict | None = None) -> dict:
+# The one-way searches of round trips (two per search, more with flex days).
+_SPLIT_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="web-split")
+
+
+def find_offers(
+    text: str, trip_overrides: dict | None = None, progress: Callable[[dict], None] | None = None
+) -> dict:
     """Same route handling as agent.pick (incl. the Sonnet retry on a wrong
     airport code) and the same MAX_PRICE filter, without choosing an offer.
     `trip_overrides`: the page's trip fields; they win over the text.
 
-    Returns {"status": "ok", "route", "search_id", "offers", "found"} or
+    Round trip: the two one-way legs are searched beside the combined fare (up to
+    3 searches). `progress` gets the route once known, then the round-trip fares
+    while the one-way fares are still being compared.
+
+    Returns {"status": "ok", "route", "search_id", "offers", "found", "split"} or
     {"status": "need_info" | "no_match" | "failed", "message", ...}."""
     ex = agent.extract_trip(text, config.CLAUDE_HAIKU_MODEL, None, overrides=trip_overrides)
     if err := agent._route_error(ex):
         return {**err, "overridden": ex.get("overridden") or []}
+    _tell(progress, {"route": _route(ex)})
+    split = agent._start_split_searches(_SPLIT_POOL, ex)
     search = agent._search(ex)
     wrong = agent._wrong_airports(ex, search, text)
     if wrong:
         log.warning("web search: airport code mismatch %s; retrying with Sonnet", wrong)
+        split = None  # searched with the wrong code
         ex = agent.extract_trip(text, config.CLAUDE_SONNET_MODEL, None, wrong=wrong, overrides=trip_overrides)
         if err := agent._route_error(ex):
             return {**err, "overridden": ex.get("overridden") or []}
         search = agent._search(ex)
         wrong = agent._wrong_airports(ex, search, text)
-    route = {k: ex[k] for k in ("origin", "destination", "date_from", "return_from", "passengers")}
-    route |= {"trip": ex.get("trip") or {}, "overridden": ex.get("overridden") or []}
+    route = _route(ex)
     if wrong:
         return {"status": "need_info", "message": agent._mismatch_message(wrong), "route": route}
+    fare_choice.note_search(search)
+    rt = _round_trip_result(search, route)
+    if not split:
+        return rt
+    if rt["status"] == "ok":
+        _tell(progress, {**rt, "comparing": True})
+    return _with_split(rt, split, route, search.get("currency") or config.CURRENCY)
+
+
+def _route(ex: dict) -> dict:
+    route = {k: ex[k] for k in ("origin", "destination", "date_from", "return_from", "passengers")}
+    return route | {"trip": ex.get("trip") or {}, "overridden": ex.get("overridden") or []}
+
+
+def _tell(progress, part: dict) -> None:
+    if progress:
+        try:
+            progress(part)
+        except Exception as e:  # noqa: BLE001 — showing early never stops the search
+            log.warning("search progress callback failed: %s", type(e).__name__)
+
+
+def _with_split(rt: dict, split: dict, route: dict, currency: str) -> dict:
+    """Add the two-one-way option when it saves SPLIT_MIN_SAVINGS against the
+    cheapest round-trip fare (or there is no round-trip fare). Both prices are logged."""
+    pref = route["trip"].get("return_time_pref", "any")
+    outs = agent._leg_offers(split["outbound"])
+    backs = fare_choice.filter_time(agent._leg_offers(split["return"]), pref, "outbound")
+    by_price = lambda o: (offer_logic.price(o) or 0.0, str(o.get("id")))  # noqa: E731
+    out = min(outs, key=by_price, default=None)
+    back = min(backs, key=by_price, default=None)
+    if (
+        out
+        and back
+        and config.MAX_PRICE
+        and offer_logic.price(out) + offer_logic.price(back) > config.MAX_PRICE
+    ):
+        out = back = None  # each leg fits the budget, the two together don't
+    cheapest_rt = min(rt.get("offers") or [], key=by_price, default=None)
+    choice = fare_choice.choose(cheapest_rt, out, back, currency)
+    result = {**rt, "fare_compare": choice.to_json()}
+    if choice.winner != fare_choice.SPLIT or not (out and back):
+        return result
+    pair = {"id": offer_logic.SPLIT_ID_PREFIX + secrets.token_urlsafe(6), "outbound": out, "return": back}
+    pair["choice"] = choice.to_json()
+    if rt["status"] == "ok":
+        return {**result, "split": pair}
+    # No round-trip fare to show: the two tickets are the result.
+    return {
+        "status": "ok",
+        "route": route,
+        "search_id": out["_search_id"],
+        "offers": [],
+        "found": 0,
+        "split": pair,
+        "fare_compare": choice.to_json(),
+    }
+
+
+def _round_trip_result(search: dict, route: dict) -> dict:
+    """The combined (or one-way) search as the page's result."""
     if search["status"] != "ok":
         return {**search, "route": route}
 
@@ -113,6 +187,9 @@ class Search:
     trip_overrides: dict | None = None  # the page's trip fields (one way / round trip, return…)
     hotel: bool = False  # "Book hotel for these nights": recorded on the booking, not booked
     need_return: bool = False  # round trip asked for, return day unknown
+    comparing: bool = False  # round-trip fares shown; the one-way fares are still being compared
+    split: dict | None = None  # {"id", "outbound", "return", "choice"}: two one-way tickets
+    fare_compare: dict | None = None  # fare_choice.Choice.to_json(): both prices, the saving
 
     def delivered(self) -> None:
         """The page has received this finished search: the end of its timing."""
@@ -132,6 +209,9 @@ class Search:
 
     def offer(self, offer_id: str) -> dict | None:
         return next((o for o in self.offers if str(o.get("id")) == str(offer_id)), None)
+
+    def is_split(self, offer_id: str) -> bool:
+        return bool(self.split) and str(offer_id) == self.split["id"]
 
     def to_json(self) -> dict:
         """What the page sees: picks + every bookable flight as cards."""
@@ -154,14 +234,17 @@ class Search:
             "overridden": self.route.get("overridden") or [],
             "need_return": self.need_return,
             "hotel": self.hotel_stay(),
+            "comparing": self.comparing,
+            "fare_compare": self.fare_compare,
         }
         if self.status == "ok":
-            picks = offer_logic.rank(self.offers)
-            out |= {
-                "found": self.found,
-                "picks": [offer_logic.card(o, tag) for tag, o in picks],
-                "all": [offer_logic.card(o) for o in self.offers],
-            }
+            picks = [offer_logic.card(o, tag) for tag, o in offer_logic.rank(self.offers)]
+            every = [offer_logic.card(o) for o in self.offers]
+            if self.split:
+                # It saves enough to be preferred (fare_choice): first.
+                two = offer_logic.split_card(self.split)
+                picks, every = [two, *picks][:3], [two, *every]
+            out |= {"found": self.found + (2 if self.split else 0), "picks": picks, "all": every}
         return out
 
 
@@ -213,15 +296,36 @@ class SearchStore:
 
     def _run(self, job: Search) -> None:
         timer = timing.start("web", job.text, request_id=f"web-{job.id}", received=job.started)
+        kwargs = {"progress": lambda part: self._progress(job, part)} if self._takes_progress() else {}
         try:
             result = (
-                self._runner(job.text, job.trip_overrides) if job.trip_overrides else self._runner(job.text)
+                self._runner(job.text, job.trip_overrides, **kwargs)
+                if job.trip_overrides or kwargs
+                else self._runner(job.text)
             )
         except Exception as e:  # noqa: BLE001 — reported to the page
             log.exception("web search %s failed", job.id)
             result = {"status": "failed", "message": f"Search failed: {type(e).__name__}"}
+        self._apply(job, result)
+        job.split = result.get("split")
+        job.fare_compare = result.get("fare_compare")
+        job.comparing = False
+        timer.outcome = result.get("status") or "failed"
+        timer.save()  # saved now in case the page never polls again; response_sent comes later
+        timing.clear()
+        job.timer = timer
+        job.status = result.get("status") or "failed"  # last: readers poll on status
+
+    def _takes_progress(self) -> bool:
+        try:
+            return "progress" in inspect.signature(self._runner).parameters
+        except (TypeError, ValueError):
+            return False
+
+    @staticmethod
+    def _apply(job: Search, result: dict) -> None:
         offers = sorted(result.get("offers") or [], key=lambda o: offer_logic.price(o) or 0.0)
-        job.route = result.get("route") or {}
+        job.route = result.get("route") or job.route or {}
         if result.get("overridden") and not job.route.get("overridden"):
             job.route = {**job.route, "overridden": result["overridden"]}
         job.need_return = bool(result.get("need_return"))
@@ -229,12 +333,18 @@ class SearchStore:
         job.offers = offers
         job.found = int(result.get("found") or len(offers))
         job.message = result.get("message") or ""
-        job.finished = time.time()
-        timer.outcome = result.get("status") or "failed"
-        timer.save()  # saved now in case the page never polls again; response_sent comes later
-        timing.clear()
-        job.timer = timer
-        job.status = result.get("status") or "failed"  # last: readers poll on status
+        # Prices date from the first fares shown (kept when the comparison adds the split).
+        job.finished = job.finished if job.comparing and job.finished else time.time()
+
+    def _progress(self, job: Search, part: dict) -> None:
+        """The route as soon as it is known; then the round-trip fares, shown while
+        the one-way fares are still being compared."""
+        if part.get("status") == "ok":
+            self._apply(job, part)
+            job.comparing = bool(part.get("comparing"))
+            job.status = "ok"  # last: readers poll on status
+        elif part.get("route"):
+            job.route = part["route"]
 
     def _evict(self) -> None:
         now = time.time()

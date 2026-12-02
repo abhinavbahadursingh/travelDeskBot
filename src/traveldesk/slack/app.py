@@ -793,14 +793,7 @@ def on_cancel_outbound(ack, body, client, action):
     if not row or row.get("leg") != "return":
         return
     out = db.get(row.get("pair_id")) or {}
-    out_d = _row_details(out)
-    reason = (
-        f"Return leg (request #{row['id']}) could not be booked; the traveller asks to CANCEL the "
-        f"outbound ticket PNR {out.get('pnr') or '?'} (request #{out.get('id')}, LetsFG booking "
-        f"{out.get('booking_ref') or '?'}). Nothing was cancelled automatically."
-    )
-    told = _escalate(client, out.get("id") or row["id"], row["slack_user"], out_d, reason)
-    posted = _ops_alert(client, f":rotating_light: <@{row['slack_user']}>: {reason}")
+    told, posted = _cancel_outbound_alerts(client, row)
     db.update(row["id"], status="cancelled")
     _update_card_as_done(client, body, text="Ops alerted to cancel the outbound")
     _dm(
@@ -810,6 +803,27 @@ def on_cancel_outbound(ack, body, client, action):
         f"(PNR {out.get('pnr') or '?'}). It is *not* cancelled yet — they'll confirm with you. "
         + (told if not posted else "The ops channel has been told."),
     )
+
+
+def _cancel_outbound_alerts(client, ret_row) -> tuple[str, bool]:
+    """Tell the travel admins and the ops channel to cancel the outbound of a failed
+    return leg. Returns (escalation note, posted to ops)."""
+    out = db.get(ret_row.get("pair_id")) or {}
+    pnr = out.get("pnr") or (_row_details(out).get("_outbound_status") or {}).get("pnr")
+    reason = (
+        f"Return leg (request #{ret_row['id']}) could not be booked; the traveller asks to CANCEL the "
+        f"outbound ticket PNR {pnr or '?'} (request #{out.get('id')}, LetsFG booking "
+        f"{out.get('booking_ref') or '?'}). Nothing was cancelled automatically."
+    )
+    told = _escalate(client, out.get("id") or ret_row["id"], ret_row["slack_user"], _row_details(out), reason)
+    posted = _ops_alert(client, f":rotating_light: <@{ret_row['slack_user']}>: {reason}")
+    return told, posted
+
+
+def ask_ops_to_cancel_outbound(client, ret_row) -> bool:
+    """The web page's "Cancel outbound": the same alerts as the Slack button. True if ops was told."""
+    _told, posted = _cancel_outbound_alerts(client, ret_row)
+    return bool(posted)
 
 
 def _handle_decision(body, client, action, decision):
