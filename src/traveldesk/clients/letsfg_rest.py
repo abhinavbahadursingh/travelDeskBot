@@ -150,7 +150,8 @@ def search_flights(
         # and the last results arrive together.
         timing.mark("first_results")
     except RestError as e:
-        return _error_result(e, phase="search")
+        # http_status: a 402/429 here pauses the extra one-way searches for round trips.
+        return {**_error_result(e, phase="search"), "http_status": e.status_code}
     search_id = data.get("search_id") or data.get("id")
     offers = data.get("offers") or []
     if not search_id:

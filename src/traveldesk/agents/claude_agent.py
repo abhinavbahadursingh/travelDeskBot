@@ -25,12 +25,13 @@ import json
 import logging
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import anthropic
 
 from traveldesk import config, timing
-from traveldesk.booking import city_names, flight_scope, letsfg_booking
+from traveldesk.booking import city_names, fare_choice, flight_scope, letsfg_booking, trip
 from traveldesk.clients import letsfg_rest
 from traveldesk.storage import db
 
@@ -186,15 +187,25 @@ Nobody reads your text except the script, so:
 
 
 def _plain_json(
-    model: str, system: str, prompt: str, *, task_kind: str, booking_id: int | None, max_tokens: int = 2000
+    model: str,
+    system: str,
+    prompt: str,
+    *,
+    task_kind: str,
+    booking_id: int | None,
+    max_tokens: int = 2000,
+    schema: dict | None = None,
 ) -> dict:
-    """Tool-free Claude call that ends in one JSON object."""
+    """Tool-free Claude call that ends in one JSON object. With `schema`, the
+    answer is constrained to it (structured output), not just asked for."""
     start = time.monotonic()
+    extra = {"output_config": {"format": {"type": "json_schema", "schema": schema}}} if schema else {}
     resp = _client().messages.create(
         model=model,
         max_tokens=max_tokens,
         system=system,
         messages=[{"role": "user", "content": prompt}],
+        **extra,
     )
     _record_usage(
         resp,
@@ -319,7 +330,7 @@ def _extract_route(request: str, model: str, booking_id: int | None, wrong: list
         correction = f"\nAn earlier answer used the wrong airport code:\n{lines}\nUse the correct code.\n"
     system = f"""{_COMMON}
 
-Today is {date.today().isoformat()}.
+Today is {trip.today():%A} {trip.today().isoformat()} (Asia/Kolkata).
 Extract the flight search from the request.
 International trips are fully supported. A city with no country named is in
 India; a city or country outside India that the request names (e.g. Baku,
@@ -336,9 +347,15 @@ origin, destination: IATA airport codes,
 origin_city, destination_city: English name of the city each of those airports
 is in (e.g. DEL → "New Delhi", GYD → "Baku"),
 date_from: YYYY-MM-DD departure date, return_from: YYYY-MM-DD or null,
+trip_type: "round_trip" if the request asks to come back (a return date, "back in
+3 days", "round trip", "DEL⇄BOM"), else "one_way"; a round trip whose return day
+isn't said has return_from null,
+return_time_pref: "morning", "afternoon", "evening" if the return flight's time of
+day is said ("back 15th evening"), else "any",
+flex_days: 1 or 2 if the request says the dates are flexible by that many days, else 0,
 passengers: how many travellers or tickets the request asks for (1 if not said),
 status: "ok" or "need_info", message: short reason if need_info"""
-    ex = _plain_json(model, system, request, task_kind="extract", booking_id=booking_id)
+    ex = _plain_json(model, system, request, task_kind="extract", booking_id=booking_id, schema=_ROUTE_SCHEMA)
     timing.mark("ai_parse_done")
     return {
         **ex,
@@ -348,6 +365,102 @@ status: "ok" or "need_info", message: short reason if need_info"""
         "return_from": ex.get("return_from") or None,
         "passengers": _passengers(ex.get("passengers")),
     }
+
+
+def extract_trip(
+    request: str, model: str, booking_id: int | None, wrong: list | None = None, overrides: dict | None = None
+) -> dict:
+    """_extract_route, then apply_trip."""
+    return apply_trip(_extract_route(request, model, booking_id, wrong=wrong), request, overrides)
+
+
+_NULLABLE_STR = {"type": ["string", "null"]}
+_ROUTE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "origin": {"type": "string"},
+        "destination": {"type": "string"},
+        "origin_city": {"type": "string"},
+        "destination_city": {"type": "string"},
+        "date_from": {"type": "string"},
+        "return_from": _NULLABLE_STR,
+        "trip_type": {"type": "string", "enum": list(trip.BOOKABLE)},
+        "return_time_pref": {"type": "string", "enum": list(trip.TIME_PREFS)},
+        "flex_days": {"type": "integer", "enum": list(trip.FLEX_DAYS)},
+        "passengers": {"type": "integer"},
+        "status": {"type": "string", "enum": ["ok", "need_info"]},
+        "message": {"type": "string"},
+    },
+    "required": [
+        "origin",
+        "destination",
+        "origin_city",
+        "destination_city",
+        "date_from",
+        "return_from",
+        "trip_type",
+        "return_time_pref",
+        "flex_days",
+        "passengers",
+        "status",
+        "message",
+    ],
+    "additionalProperties": False,
+}
+
+
+def apply_trip(ex: dict, request: str, overrides: dict | None = None) -> dict:
+    """Settle the trip: the model's reading, then return phrases worked out in
+    Python (trip.parse_hints: they win on dates), then fields the traveller set
+    in a form or with a button (`overrides`: they win over everything).
+
+    Adds ex["trip"] (Trip.to_json()) and keeps ex["return_from"] in step, or sets
+    status need_info with ex["need_return"] = True when a round trip's return
+    day can't be told (Slack then offers One-way / +2d / +3d / Pick date)."""
+    if ex.get("status") == "need_info" or not _DATE.match(str(ex.get("date_from") or "")):
+        return ex
+    raw = {
+        "depart_date": ex["date_from"],
+        "trip_type": ex.get("trip_type") or None,
+        "return_date": ex.get("return_from"),
+        "return_time_pref": ex.get("return_time_pref") or "any",
+        "flex_days": ex.get("flex_days") or 0,
+    }
+    hints = trip.parse_hints(request, date.fromisoformat(ex["date_from"]))
+    raw |= {k: v for k, v in hints.items() if k in raw}
+    if hints.get("trip_type") == trip.ONE_WAY:
+        raw["return_date"] = None
+    if hints.get("ambiguous"):
+        raw["return_date"] = None
+    overridden = []
+    for k, v in (overrides or {}).items():
+        if k in raw and v not in (None, "") and raw.get(k) != v:
+            overridden.append(k)
+            raw[k] = v
+    if (overrides or {}).get("trip_type") == trip.ONE_WAY:
+        raw["return_date"] = None
+    if (overrides or {}).get("return_in_days") not in (None, ""):
+        raw["return_date"] = None
+        raw["return_in_days"] = overrides["return_in_days"]
+        overridden.append("return_date")
+    out = {**ex, "overridden": sorted(set(overridden))}
+    if raw["trip_type"] == trip.ROUND_TRIP and not raw.get("return_date") and "return_in_days" not in raw:
+        return {
+            **out,
+            "status": "need_info",
+            "need_return": True,
+            "message": hints.get("reason") or "Round trip: when do you want to come back?",
+        }
+    try:
+        t = trip.from_json(raw)
+    except trip.TripError as e:
+        return {
+            **out,
+            "status": "need_info",
+            "need_return": raw["trip_type"] == trip.ROUND_TRIP,
+            "message": str(e),
+        }
+    return {**out, "trip": t.to_json(), "return_from": t.to_json()["return_date"]}
 
 
 def _passengers(value) -> int:
@@ -370,6 +483,7 @@ def _route_error(ex: dict) -> dict | None:
             "status": "need_info",
             "message": ex.get("message") or "Couldn't work out origin, destination and date.",
             "extracted": {k: ex.get(k) for k in ("origin", "destination", "date_from", "return_from")},
+            **({"need_return": True} if ex.get("need_return") else {}),
         }
     return None
 
@@ -432,28 +546,176 @@ def _mismatch_message(wrong: list[dict]) -> str:
     )
 
 
-def _pick_rest(request: str, traveller: dict, booking_id: int | None, on_offers=None) -> dict:
+def _choose_one(request: str, offers: list[dict], booking_id: int | None, *, leg: str = "") -> dict:
+    """Sonnet picks one of `offers` by BOOKING_RULE; Python checks the id is real.
+    Returns {"status": "picked", "chosen", "choice", "model", "shown"} or an outcome."""
+    model = pick_model_for("pick", request, booking_id=booking_id)
+    what = {
+        "": "",
+        "outbound": "\nThese are one-way flights for the OUTBOUND leg of a round trip only.",
+        "return": "\nThese are one-way flights for the RETURN leg of a round trip only.",
+    }[leg]
+    choose_system = f"""{_COMMON}
+
+Choose ONE offer for the request using this rule: {config.BOOKING_RULE}{what}
+Reply with the JSON object only — no reasoning or other text before or after it.
+Final JSON keys:
+status: "picked" or "no_match"
+offer_id: the chosen offer's "id", copied exactly
+summary: one line e.g. "IndiGo 6E-6218 · 24 Nov 06:05 DEL → 08:25 BOM · nonstop"
+message: reason in under 20 words"""
+    offers_json, shown = _offers_json([_compact_offer(o) for o in offers])
+    prompt = f"Request: {request}\nOffers JSON:\n{offers_json}"
+    choice = _plain_json(model, choose_system, prompt, task_kind="pick", booking_id=booking_id)
+    out = {"model": model, "shown": shown}
+    if choice.get("status") == "failed":
+        return {
+            **out,
+            "status": "failed",
+            "message": choice.get("message") or "Couldn't read Claude's choice.",
+        }
+    if choice.get("status") != "picked":
+        return {**out, "status": "no_match", "message": choice.get("message") or "No offer matched the rule."}
+    chosen = next((o for o in offers if str(o["id"]) == str(choice.get("offer_id"))), None)
+    if chosen is None:
+        return {
+            **out,
+            "status": "failed",
+            "message": "Model chose an offer that is not in the search results.",
+        }
+    return {**out, "status": "picked", "chosen": chosen, "choice": choice}
+
+
+def _pick_record(chosen: dict, choice: dict, search_id: str, currency: str, origin: str, dest: str) -> dict:
+    """What a booking needs about one picked offer."""
+    dep = str(flight_scope.depart_at(chosen) or "")[:10] or None
+    return {
+        "summary": choice.get("summary") or str(chosen["id"]),
+        "price": _offer_price(chosen),
+        "currency": chosen.get("currency") or currency,
+        "search_id": search_id,
+        "offer_id": chosen["id"],
+        # Route + flight facts: domestic India decides which passenger details
+        # are needed; the rest lets us re-price, find alternatives and learn
+        # which airlines/fares ask for passport details.
+        **flight_scope.offer_details(chosen),
+        "origin": origin,
+        "destination": dest,
+        "depart_date": dep,
+        "last_flight_date": flight_scope.last_flight_date(chosen) or dep,
+        "offer_link": chosen.get("booking_url"),
+        "message": choice.get("message", ""),
+    }
+
+
+def _bookable(offers) -> list[dict]:
+    out = [o for o in offers or [] if isinstance(o, dict) and o.get("id")]
+    if config.MAX_PRICE:
+        out = [o for o in out if (p := _offer_price(o)) is not None and p <= config.MAX_PRICE]
+    return out
+
+
+def _start_split_searches(pool: ThreadPoolExecutor, ex: dict) -> dict | None:
+    """Round trip: the one-way searches for both legs (± flex days), started now so
+    they run beside the combined search. None when split fares are off."""
+    t = ex.get("trip") or {}
+    if t.get("trip_type") != trip.ROUND_TRIP or not config.SPLIT_SEARCH or fare_choice.allowance_low():
+        return None
+    flex = int(t.get("flex_days") or 0)
+    dep, ret = date.fromisoformat(t["depart_date"]), date.fromisoformat(t["return_date"])
+
+    def one_way(o, d, day):
+        return pool.submit(letsfg_rest.search_flights, o, d, day.isoformat())
+
+    return {
+        "outbound": [one_way(ex["origin"], ex["destination"], d) for d in trip.flex_dates(dep, flex)],
+        "return": [
+            one_way(ex["destination"], ex["origin"], d)
+            for d in trip.flex_dates(ret, flex, today_=dep)  # never before the outbound day
+        ],
+    }
+
+
+def _leg_offers(futures: list) -> list[dict]:
+    """Bookable one-way offers from several date searches, each tagged with its search_id."""
+    offers = []
+    for f in futures:
+        try:
+            res = f.result()
+        except Exception as e:  # noqa: BLE001 — one failed date search just drops out
+            log.warning("split search failed: %s", type(e).__name__)
+            continue
+        fare_choice.note_search(res)
+        if res.get("status") != "ok":
+            continue
+        offers += [{**o, "_search_id": res["search_id"]} for o in _bookable(res.get("offers"))]
+    return offers
+
+
+def _split_picks(request, split, ex, booking_id, pool) -> tuple[dict | None, dict | None, list]:
+    """Pick the outbound and the return one-way, in parallel. (out, ret, notes)."""
+    pref = (ex.get("trip") or {}).get("return_time_pref", "any")
+    out_offers = _leg_offers(split["outbound"])
+    ret_offers = fare_choice.filter_time(_leg_offers(split["return"]), pref, "outbound")
+    if not (out_offers and ret_offers):
+        return None, None, ["no one-way pair found"]
+    jobs = {
+        "outbound": pool.submit(_choose_one, request, out_offers, booking_id, leg="outbound"),
+        "return": pool.submit(_choose_one, request, ret_offers, booking_id, leg="return"),
+    }
+    picks = {}
+    for leg, job in jobs.items():
+        res = job.result()
+        if res["status"] != "picked":
+            return None, None, [f"{leg}: {res.get('message')}"]
+        chosen = res["chosen"]
+        o, d = (ex["origin"], ex["destination"]) if leg == "outbound" else (ex["destination"], ex["origin"])
+        picks[leg] = {
+            **_pick_record(chosen, res["choice"], chosen["_search_id"], config.CURRENCY, o, d),
+            "leg": leg,
+            "model": res["model"],
+        }
+    return picks["outbound"], picks["return"], []
+
+
+def _pick_rest(
+    request: str, traveller: dict, booking_id: int | None, on_offers=None, trip_overrides: dict | None = None
+) -> dict:
     """REST backend: Haiku extracts the route, Python searches, Sonnet chooses,
     Python validates the choice. IDs come from the REST search so they can be
-    booked via REST /flights/book."""
+    booked via REST /flights/book.
+
+    Round trip: the combined fare and the two one-way legs are searched at once;
+    fare_choice decides which to book (the combined fare unless the split saves
+    SPLIT_MIN_SAVINGS)."""
     base = {"provider": _PROVIDER, "backend": "rest"}
-    ex = _extract_route(request, config.CLAUDE_HAIKU_MODEL, booking_id)
+    ex = extract_trip(request, config.CLAUDE_HAIKU_MODEL, booking_id, overrides=trip_overrides)
     route_err = _route_error(ex)
     if route_err:
-        return {**base, **route_err}
-    search = _search(ex)
-    wrong = _wrong_airports(ex, search, request)
-    if wrong:
-        # The model's code is an airport somewhere else (seen: Baku → GNY,
-        # Şanlıurfa). Ask Sonnet once, saying which code was wrong.
-        log.warning("extract: airport code mismatch %s; retrying with Sonnet", wrong)
-        ex = _extract_route(request, config.CLAUDE_SONNET_MODEL, booking_id, wrong=wrong)
-        route_err = _route_error(ex)
-        if route_err:
-            return {**base, **route_err}
+        return {**base, **route_err, "trip": ex.get("trip")}
+    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="rt-search") as pool:
+        split = _start_split_searches(pool, ex)
         search = _search(ex)
         wrong = _wrong_airports(ex, search, request)
+        if wrong:
+            # The model's code is an airport somewhere else (seen: Baku → GNY,
+            # Şanlıurfa). Ask Sonnet once, saying which code was wrong.
+            log.warning("extract: airport code mismatch %s; retrying with Sonnet", wrong)
+            split = None  # searched with the wrong code: combined fare only this time
+            ex = extract_trip(
+                request, config.CLAUDE_SONNET_MODEL, booking_id, wrong=wrong, overrides=trip_overrides
+            )
+            route_err = _route_error(ex)
+            if route_err:
+                return {**base, **route_err, "trip": ex.get("trip")}
+            search = _search(ex)
+            wrong = _wrong_airports(ex, search, request)
+        return _pick_from(request, ex, search, wrong, split, base, booking_id, on_offers, pool)
+
+
+def _pick_from(request, ex, search, wrong, split, base, booking_id, on_offers, pool) -> dict:
     origin, dest, dep, ret = ex["origin"], ex["destination"], ex["date_from"], ex["return_from"]
+    t = ex.get("trip") or {}
     # Every outcome from here on records what was searched.
     base = {
         **base,
@@ -461,15 +723,18 @@ def _pick_rest(request: str, traveller: dict, booking_id: int | None, on_offers=
         "destination": dest,
         "depart_date": dep,
         "return_from": ret,
+        "trip": t,
+        "overridden": ex.get("overridden") or [],
         # Asked for, not booked: search and booking are for one traveller.
         "passengers_requested": ex["passengers"],
     }
     if wrong:
         return {**base, "status": "need_info", "message": _mismatch_message(wrong)}
 
+    fare_choice.note_search(search)
     if search["status"] != "ok":
         return {**base, **search}
-    route = f"{origin} → {dest} on {dep}"
+    route = f"{origin} → {dest} on {dep}" + (f", back {ret}" if ret else "")
     all_offers = [o for o in search["offers"] if isinstance(o, dict) and o.get("id")]
     if not all_offers:
         return {
@@ -478,9 +743,7 @@ def _pick_rest(request: str, traveller: dict, booking_id: int | None, on_offers=
             "message": f"LetsFG found no flights for {route}. If those airport codes "
             "look wrong, try again with codes, e.g. `/traveldesk DEL to BOM 22 Nov`.",
         }
-    offers = all_offers
-    if config.MAX_PRICE:
-        offers = [o for o in offers if (p := _offer_price(o)) is not None and p <= config.MAX_PRICE]
+    offers = _bookable(all_offers)
     if not offers:
         cheapest = min((p for o in all_offers if (p := _offer_price(o)) is not None), default=None)
         cheapest_txt = f" Cheapest found: {cheapest:.0f} {search['currency']}." if cheapest else ""
@@ -490,6 +753,14 @@ def _pick_rest(request: str, traveller: dict, booking_id: int | None, on_offers=
             "message": f"All {len(all_offers)} flights for {route} are above MAX_PRICE "
             f"({config.MAX_PRICE:.0f} {config.CURRENCY}).{cheapest_txt}",
         }
+    notes = []
+    pref = t.get("return_time_pref", "any")
+    if ret and pref != "any":
+        timed = fare_choice.filter_time(offers, pref, "inbound")
+        if timed:
+            offers = timed
+        else:
+            notes.append(f"No return flight in the {pref}; any time shown.")
 
     if on_offers:
         # Show the offers before the AI pick (Slack posts a top 5); never let that stop the pick.
@@ -497,71 +768,75 @@ def _pick_rest(request: str, traveller: dict, booking_id: int | None, on_offers=
             on_offers(offers, {"origin": origin, "destination": dest, "depart_date": dep, "return_from": ret})
         except Exception as e:  # noqa: BLE001
             log.warning("on_offers callback failed: %s", type(e).__name__)
-    model = pick_model_for("pick", request, booking_id=booking_id)
-    choose_system = f"""{_COMMON}
-
-Choose ONE offer for the request using this rule: {config.BOOKING_RULE}
-Reply with the JSON object only — no reasoning or other text before or after it.
-Final JSON keys:
-status: "picked" or "no_match"
-offer_id: the chosen offer's "id", copied exactly
-summary: one line e.g. "IndiGo 6E-6218 · 24 Nov 06:05 DEL → 08:25 BOM · nonstop"
-message: reason in under 20 words"""
-    offers_json, shown = _offers_json([_compact_offer(o) for o in offers])
-    base = {**base, "offers_found": len(offers), "offers_shown": shown}
-    prompt = f"Request: {request}\nOffers JSON:\n{offers_json}"
-    choice = _plain_json(model, choose_system, prompt, task_kind="pick", booking_id=booking_id)
+    split_job = pool.submit(_split_picks, request, split, ex, booking_id, pool) if split else None
+    res = _choose_one(request, offers, booking_id)
     timing.mark("ai_rank_summary_done")
-    if choice.get("status") == "failed":
+    base = {**base, "offers_found": len(offers), "offers_shown": res["shown"], "model": res["model"]}
+    rt_pick = None
+    if res["status"] == "picked":
+        rt_pick = {
+            **_pick_record(
+                res["chosen"], res["choice"], search["search_id"], search["currency"], origin, dest
+            ),
+            "depart_date": dep,
+            "return_from": ret,
+            "last_flight_date": flight_scope.last_flight_date(res["chosen"]) or ret or dep,
+        }
+    out_pick = ret_pick = None
+    if split_job:
+        out_pick, ret_pick, why = split_job.result()
+        notes += why
+    if not ret:
+        if rt_pick is None:
+            return {**base, "status": res["status"], "message": res["message"]}
         return {
             **base,
-            "status": "failed",
-            "model": model,
-            "message": choice.get("message") or "Couldn't read Claude's choice.",
+            **rt_pick,
+            "status": "picked",
+            "message": " ".join([rt_pick["message"], *notes]).strip(),
         }
-    if choice.get("status") != "picked":
+
+    currency = (rt_pick or out_pick or {}).get("currency") or search["currency"]
+    choice = fare_choice.choose(res.get("chosen"), out_pick, ret_pick, currency)
+    base = {**base, "fare_choice": choice.to_json()}
+    if choice.winner == fare_choice.SPLIT and out_pick and ret_pick:
         return {
             **base,
-            "status": "no_match",
-            "model": model,
-            "message": choice.get("message") or "No offer matched the rule.",
+            "status": "picked",
+            "fare_kind": fare_choice.SPLIT,
+            # The outbound ticket is booked first; legs[1] (the return) only after it is issued.
+            "legs": [out_pick, ret_pick],
+            "summary": f"{out_pick['summary']}\n{ret_pick['summary']}",
+            "price": out_pick["price"] + ret_pick["price"],
+            "currency": currency,
+            "domestic": bool(out_pick.get("domestic")) and bool(ret_pick.get("domestic")),
+            "depart_date": dep,
+            "last_flight_date": ret_pick.get("last_flight_date") or ret,
+            "message": " ".join(["Two one-way tickets: cheaper than the round-trip fare.", *notes]).strip(),
         }
-    chosen = next((o for o in offers if str(o["id"]) == str(choice.get("offer_id"))), None)
-    if chosen is None:
-        return {
-            **base,
-            "status": "failed",
-            "model": model,
-            "message": "Model chose an offer that is not in the search results.",
-        }
+    if rt_pick is None:
+        return {**base, "status": res["status"], "message": res["message"]}
     return {
         **base,
+        **rt_pick,
         "status": "picked",
-        "model": model,
-        "summary": choice.get("summary") or str(chosen["id"]),
-        "price": _offer_price(chosen),
-        "currency": chosen.get("currency") or search["currency"],
-        "search_id": search["search_id"],
-        "offer_id": chosen["id"],
-        "depart_date": dep,
-        # Route + flight facts: domestic India decides which passenger details
-        # are needed; the rest lets us re-price, find alternatives and learn
-        # which airlines/fares ask for passport details.
-        **flight_scope.offer_details(chosen),
-        "origin": origin,
-        "destination": dest,
-        "return_from": ret,
-        "last_flight_date": flight_scope.last_flight_date(chosen) or ret or dep,
-        "offer_link": chosen.get("booking_url"),
-        "message": choice.get("message", ""),
+        "fare_kind": fare_choice.ROUND_TRIP,
+        "message": " ".join([rt_pick["message"], *notes]).strip(),
     }
 
 
-def pick(request: str, traveller: dict, booking_id: int | None = None, on_offers=None) -> dict:
+def pick(
+    request: str,
+    traveller: dict,
+    booking_id: int | None = None,
+    on_offers=None,
+    trip_overrides: dict | None = None,
+) -> dict:
     """Search and pick only. Never books, regardless of DRY_RUN.
 
-    on_offers(offers, route): called once with the bookable offers, before the AI pick."""
-    return _pick_rest(request, traveller, booking_id, on_offers=on_offers)
+    on_offers(offers, route): called once with the bookable offers, before the AI pick.
+    trip_overrides: trip fields set by a form or a button; they win over the text."""
+    return _pick_rest(request, traveller, booking_id, on_offers=on_offers, trip_overrides=trip_overrides)
 
 
 def confirm(picked: dict, traveller: dict, booking_id: int | None = None) -> dict:

@@ -60,3 +60,16 @@ def _no_slack_name_lookups(monkeypatch):
 
     monkeypatch.setattr(user_auth, "_fetch_slack_names", lambda user: ())
     user_auth._names.clear()
+
+
+TEST_TODAY = __import__("datetime").date(2026, 11, 1)
+
+
+@pytest.fixture(autouse=True)
+def _fixed_trip_today(monkeypatch):
+    """Requests are checked against "today" (no past departures). Tests use fixed
+    dates, so today is pinned to 1 Nov 2026; a test can pin another day itself."""
+    from traveldesk.booking import fare_choice, trip
+
+    monkeypatch.setattr(trip, "today", lambda: TEST_TODAY)
+    monkeypatch.setattr(fare_choice, "_allowance_low_until", 0.0)

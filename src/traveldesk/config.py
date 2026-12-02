@@ -84,6 +84,20 @@ TIMEOUT_RECHECK_HOURS = float(_opt("TIMEOUT_RECHECK_HOURS", "72"))
 # A confirmation card older than this re-prices the fare on Confirm instead of
 # booking it (0 = cards never go stale).
 CONFIRM_CARD_MINUTES = float(_opt("CONFIRM_CARD_MINUTES", "20"))
+# Slack: book this many seconds after the confirmation card unless the traveller
+# clicks Edit or Cancel. 0 = off (always wait for Confirm). Only ever runs with
+# DRY_RUN off, a complete profile and a fare under MAX_PRICE.
+AUTO_BOOK_SECONDS = max(0, int(_opt("AUTO_BOOK_SECONDS", "0")))
+# Round trips: also search the two one-way legs and book them as two tickets
+# when that saves at least SPLIT_MIN_SAVINGS_INR or SPLIT_MIN_SAVINGS_PCT % of
+# the combined fare, whichever is higher. LetsFG has no holds, so the combined
+# fare is preferred. SPLIT_SEARCH=false searches the combined fare only.
+SPLIT_SEARCH = _opt("SPLIT_SEARCH", "true").lower() in ("1", "true", "yes")
+SPLIT_MIN_SAVINGS_INR = float(_opt("SPLIT_MIN_SAVINGS_INR", "1000"))
+SPLIT_MIN_SAVINGS_PCT = float(_opt("SPLIT_MIN_SAVINGS_PCT", "10"))
+# After LetsFG answers a search with 402/429 (allowance used up), round trips
+# use the combined fare only for this long.
+SPLIT_PAUSE_MINUTES = float(_opt("SPLIT_PAUSE_MINUTES", "60"))
 # Health signal: one "heartbeat" log line this often (0 = off).
 HEARTBEAT_SECONDS = int(_opt("HEARTBEAT_SECONDS", "300"))
 # Web /book searches that can run at once (each mostly waits on LetsFG); more queue.
