@@ -25,13 +25,12 @@ import json
 import logging
 import re
 import time
-import unicodedata
 from datetime import date
 
 import anthropic
 
 from traveldesk import config, timing
-from traveldesk.booking import flight_scope, letsfg_booking
+from traveldesk.booking import city_names, flight_scope, letsfg_booking
 from traveldesk.clients import letsfg_rest
 from traveldesk.storage import db
 
@@ -321,17 +320,22 @@ def _search(ex: dict) -> dict:
     return out
 
 
-def _city_key(name) -> str:
-    """'Şanlıurfa' → 'sanliurfa'; letters only, for loose city-name matching."""
-    text = unicodedata.normalize("NFKD", str(name or "").replace("ı", "i"))
-    return "".join(c for c in text.lower() if c.isalpha())
+def _code_is_right(code: str, meant_city: str, request: str) -> bool:
+    """Codes first: the traveller typed this code, or it is a known airport of
+    the city the model named (any spelling: Bangalore and Bengaluru are BLR)."""
+    if request and re.search(rf"\b{re.escape(code)}\b", request, re.IGNORECASE):
+        return True
+    return code in city_names.airports(meant_city)
 
 
-def _wrong_airports(ex: dict, search: dict) -> list[dict]:
-    """Codes whose city in LetsFG's results is not the city the model meant.
+def _wrong_airports(ex: dict, search: dict, request: str = "") -> list[dict]:
+    """Codes that are not an airport of the city the model meant.
 
-    Checked only where both sides name a city; an empty city never counts as
-    a mismatch. Matching is loose ("Delhi" fits "New Delhi")."""
+    Codes are compared first (_code_is_right). Otherwise the code's city in
+    LetsFG's results must match the model's city, where old and new names are
+    the same city (city_names.ALIASES) and matching is loose ("Delhi" fits
+    "New Delhi"). Checked only where both sides name a city; an empty city
+    never counts as a mismatch."""
     if search.get("status") != "ok":
         return []
     seen: dict[str, set] = {}
@@ -348,10 +352,9 @@ def _wrong_airports(ex: dict, search: dict) -> list[dict]:
     for side in ("origin", "destination"):
         code, meant = ex[side], str(ex.get(f"{side}_city") or "").strip()
         cities = seen.get(code)
-        if not meant or not cities:
+        if not meant or not cities or _code_is_right(code, meant, request):
             continue
-        m = _city_key(meant)
-        if not any(m in _city_key(c) or _city_key(c) in m for c in cities if _city_key(c)):
+        if not any(city_names.same_city(meant, c) for c in cities if city_names.city_key(c)):
             wrong.append({"side": side, "code": code, "model_city": meant, "letsfg_city": sorted(cities)[0]})
     return wrong
 
@@ -374,7 +377,7 @@ def _pick_rest(request: str, traveller: dict, booking_id: int | None) -> dict:
     if route_err:
         return {**base, **route_err}
     search = _search(ex)
-    wrong = _wrong_airports(ex, search)
+    wrong = _wrong_airports(ex, search, request)
     if wrong:
         # The model's code is an airport somewhere else (seen: Baku → GNY,
         # Şanlıurfa). Ask Sonnet once, saying which code was wrong.
@@ -384,7 +387,7 @@ def _pick_rest(request: str, traveller: dict, booking_id: int | None) -> dict:
         if route_err:
             return {**base, **route_err}
         search = _search(ex)
-        wrong = _wrong_airports(ex, search)
+        wrong = _wrong_airports(ex, search, request)
     origin, dest, dep, ret = ex["origin"], ex["destination"], ex["date_from"], ex["return_from"]
     # Every outcome from here on records what was searched.
     base = {

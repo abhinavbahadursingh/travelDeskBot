@@ -44,14 +44,14 @@ def find_offers(text: str) -> dict:
     if err := agent._route_error(ex):
         return err
     search = agent._search(ex)
-    wrong = agent._wrong_airports(ex, search)
+    wrong = agent._wrong_airports(ex, search, text)
     if wrong:
         log.warning("web search: airport code mismatch %s; retrying with Sonnet", wrong)
         ex = agent._extract_route(text, config.CLAUDE_SONNET_MODEL, None, wrong=wrong)
         if err := agent._route_error(ex):
             return err
         search = agent._search(ex)
-        wrong = agent._wrong_airports(ex, search)
+        wrong = agent._wrong_airports(ex, search, text)
     route = {k: ex[k] for k in ("origin", "destination", "date_from", "return_from", "passengers")}
     if wrong:
         return {"status": "need_info", "message": agent._mismatch_message(wrong), "route": route}
