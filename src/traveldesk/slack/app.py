@@ -163,7 +163,9 @@ def start_request(client, user, text, dm, received: float | None = None):
         )
         return
 
-    first = client.chat_postMessage(channel=dm, text=f":airplane: *{text}*\nSearching flights… (2–3 minutes)")
+    first = client.chat_postMessage(
+        channel=dm, text=f":airplane: *{text}*\nSearching flights… usually 30–60 seconds"
+    )
     received = received or time.time()
     threading.Thread(
         target=run_search,

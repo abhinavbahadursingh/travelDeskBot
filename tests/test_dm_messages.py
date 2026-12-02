@@ -196,3 +196,10 @@ def test_card_warns_when_more_tickets_were_asked_for():
 )
 def test_money(amount, currency, shown):
     assert bot_app._money(amount, currency) == shown
+
+
+def test_searching_message_gives_the_measured_wait(monkeypatch, threads, client):
+    """Measured on 2026-12-02: 23-64 s from request to card, so not "2-3 minutes"."""
+    monkeypatch.setitem(tp.config.TRAVELLERS, "UDM1", dict(PROFILE))
+    bot_app.on_message(_dm("DEL to BOM 5 Dec"), client)
+    assert _texts(client)[0].endswith("Searching flights… usually 30–60 seconds")
