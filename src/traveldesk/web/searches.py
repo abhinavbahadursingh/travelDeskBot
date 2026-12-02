@@ -146,14 +146,15 @@ class SearchStore:
         *,
         ttl: float = 30 * 60,
         max_jobs: int = 200,
-        workers: int = 4,
+        workers: int | None = None,
     ):
         self._runner = runner
         self._ttl = ttl
         self._max = max_jobs
         self._jobs: OrderedDict[str, Search] = OrderedDict()
         self._lock = threading.Lock()
-        self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="web-search")
+        self.workers = workers or config.SEARCH_WORKERS
+        self._pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="web-search")
 
     def start(self, user: str, text: str) -> Search:
         job = Search(id=secrets.token_urlsafe(9), user=user, text=text)

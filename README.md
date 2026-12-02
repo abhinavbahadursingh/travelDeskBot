@@ -200,6 +200,7 @@ launchctl kickstart -k gui/$(id -u)/com.traveldesk.bot   # restart after a .env 
 | `ALT_WINDOW_HOURS` | no | `3` | No-passport alternatives |
 | `POLL_SECONDS` / `POLL_MAX_MINUTES` | no | `45` / `30` | |
 | `HEARTBEAT_SECONDS` | no | `300` | `0` = off |
+| `SEARCH_WORKERS` | no | `16` | web searches that run at once; more wait in a queue |
 | `DATABASE_PATH` | no | `traveldesk.db` | Relative to the project root |
 | `TRAVELDESK_DATA_KEY` | for passport data | — | Fernet key |
 
