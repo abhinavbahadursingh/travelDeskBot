@@ -60,6 +60,20 @@ _COLUMNS = [
     ("quoted_at", "TEXT"),
     # ISO UTC: when an unpaid pay link went to the backup approvers / ops channel.
     ("pay_escalated_at", "TEXT"),
+    # The trip asked for (booking.trip). Rows from before these existed are one way,
+    # unless their details carry a return_from.
+    ("trip_type", "TEXT"),  # one_way / round_trip / multi_city
+    ("return_date", "TEXT"),  # ISO date; NULL for one way
+    ("return_time_pref", "TEXT"),  # any / morning / afternoon / evening
+    ("flex_days", "INTEGER"),
+    # Round trip booked as two one-way tickets: each leg is its own row.
+    ("leg", "TEXT"),  # outbound / return; NULL = the whole trip on one ticket
+    ("pair_id", "INTEGER"),  # the other leg's row
+    # "Book hotel for these nights" (web): recorded only, no hotel is booked.
+    ("hotel_check_in", "TEXT"),
+    ("hotel_check_out", "TEXT"),
+    # ISO UTC: Slack books the card by itself at this time unless Edit / Cancel (AUTO_BOOK_SECONDS).
+    ("auto_book_at", "TEXT"),
 ]
 
 # `approver` values the web UI writes when it cancels a request:

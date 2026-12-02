@@ -18,6 +18,7 @@ from __future__ import annotations
 import inspect
 import json
 import logging
+import re
 import threading
 import time
 from datetime import UTC, date, datetime, timedelta
@@ -27,7 +28,7 @@ from slack_bolt.adapter.socket_mode import SocketModeHandler
 
 from traveldesk import agents as agent_factory
 from traveldesk import config, timing
-from traveldesk.booking import flight_scope, letsfg_booking, ticket_policy, traveller_profile
+from traveldesk.booking import flight_scope, letsfg_booking, ticket_policy, traveller_profile, trip
 from traveldesk.clients import letsfg_rest
 from traveldesk.storage import db, secure_store
 from traveldesk.web import offers as offer_logic
@@ -48,6 +49,7 @@ app = App(token=config.SLACK_BOT_TOKEN, token_verification_enabled=False)
 from traveldesk.ops import group as _ops_group  # noqa: E402
 from traveldesk.ops import gst_report as _ops_gst  # noqa: E402
 from traveldesk.ops import slack_actions as _ops_slack_actions  # noqa: E402
+from traveldesk.slack import round_trip as rt  # noqa: E402
 
 _ops_slack_actions.register(app)
 
@@ -110,10 +112,12 @@ def on_message(event, client):
 _FOLLOW_UP_STATUSES = ("need_info", "no_match")
 
 
-def start_request(client, user, text, dm, received: float | None = None):
+def start_request(client, user, text, dm, received: float | None = None, trip_overrides: dict | None = None):
     """Shared by /traveldesk and DMs: checks, then search on a background thread.
 
-    `received`: when the Slack event arrived (time.time()), for request_timings."""
+    `received`: when the Slack event arrived (time.time()), for request_timings.
+    `trip_overrides`: trip fields chosen with a button (e.g. the return date); they
+    win over what the text says."""
     if text.lower().strip(" !.") in _HELP_WORDS:
         client.chat_postMessage(channel=dm, text=HELP)
         return
@@ -179,7 +183,11 @@ def start_request(client, user, text, dm, received: float | None = None):
     threading.Thread(
         target=run_search,
         args=(client, dm, first["ts"], user, text, traveller),
-        kwargs={"received": received, "ack_ms": int((time.time() - received) * 1000)},
+        kwargs={
+            "received": received,
+            "ack_ms": int((time.time() - received) * 1000),
+            "trip_overrides": trip_overrides,
+        },
         daemon=True,
     ).start()
 
@@ -193,19 +201,23 @@ def say(client, channel, thread_ts, text):
 # ---------------------------------------------------------------------------
 
 
-def run_search(client, channel, thread_ts, user, text, traveller, *, received=None, ack_ms=None):
+def run_search(
+    client, channel, thread_ts, user, text, traveller, *, received=None, ack_ms=None, trip_overrides=None
+):
     """Timed wrapper: one request_timings row per search (measurement only)."""
     row_id, _key = db.new_request(user, text, config.AI_PROVIDER, thread_ts=thread_ts)
     timer = timing.start("slack", text, request_id=f"slack-{row_id}", received=received)
     timer.booking_id, timer.ack_ms = row_id, ack_ms
     try:
-        timer.outcome = _run_search(client, channel, thread_ts, user, text, traveller, row_id)
+        timer.outcome = _run_search(
+            client, channel, thread_ts, user, text, traveller, row_id, trip_overrides=trip_overrides
+        )
     finally:
         timer.save()
         timing.clear()
 
 
-def _run_search(client, channel, thread_ts, user, text, traveller, row_id) -> str:
+def _run_search(client, channel, thread_ts, user, text, traveller, row_id, trip_overrides=None) -> str:
     """Search + pick, then post the outcome. Returns the outcome for the timing row."""
 
     def show_offers(offers, route):
@@ -214,7 +226,9 @@ def _run_search(client, channel, thread_ts, user, text, traveller, row_id) -> st
 
     try:
         agent = agent_factory.get_agent()
-        picked = _call_agent_pick(agent, text, traveller, row_id, on_offers=show_offers)
+        picked = _call_agent_pick(
+            agent, text, traveller, row_id, on_offers=show_offers, trip_overrides=trip_overrides
+        )
     except Exception as e:  # noqa: BLE001 — surfaced to user
         log.exception("pick failed for row %s", row_id)
         if _stopped(row_id):
@@ -227,6 +241,22 @@ def _run_search(client, channel, thread_ts, user, text, traveller, row_id) -> st
         return "cancelled"
 
     status = picked.get("status")
+    if status == "need_info" and picked.get("need_return"):
+        db.update(row_id, status=status, details={**picked, "search_stopped": True})
+        depart = (picked.get("extracted") or {}).get("date_from") or picked.get("depart_date")
+        message = picked.get("message") or "Round trip: when do you want to come back?"
+        try:
+            client.chat_postMessage(
+                channel=channel,
+                thread_ts=thread_ts,
+                text=message,
+                blocks=rt.return_question_blocks(row_id, message, depart),
+            )
+        except Exception as e:  # noqa: BLE001 — fall back to plain text
+            log.warning("could not post return question: %s", type(e).__name__)
+            say(client, channel, thread_ts, f":warning: {message} Reply in this thread with the return date.")
+        timing.mark("response_sent")
+        return status
     if status != "picked":
         db.update(row_id, status=status or "failed", details={**picked, "search_stopped": True})
         hint = (
@@ -252,6 +282,7 @@ def _run_search(client, channel, thread_ts, user, text, traveller, row_id) -> st
         price=price,
         currency=currency,
         details=picked,
+        **_trip_columns(picked),
     )
 
     _post_confirmation_card(client, row_id, user, text, picked, channel, traveller)
@@ -290,10 +321,14 @@ def _post_top_offers(client, channel, thread_ts, offers, route) -> None:
         t.offers_posted()
 
 
-def _call_agent_pick(agent, text, traveller, row_id, on_offers=None):
-    """Call agent.pick with booking_id (and on_offers) when the provider supports them."""
-    if on_offers and "on_offers" in inspect.signature(agent.pick).parameters:
-        return agent.pick(text, traveller, booking_id=row_id, on_offers=on_offers)
+def _call_agent_pick(agent, text, traveller, row_id, on_offers=None, trip_overrides=None):
+    """Call agent.pick with booking_id (and on_offers / trip_overrides) when the provider supports them."""
+    params = inspect.signature(agent.pick).parameters
+    extra = {"trip_overrides": trip_overrides} if trip_overrides and "trip_overrides" in params else {}
+    if on_offers and "on_offers" in params:
+        return agent.pick(text, traveller, booking_id=row_id, on_offers=on_offers, **extra)
+    if extra:
+        return agent.pick(text, traveller, booking_id=row_id, **extra)
     try:
         return agent.pick(text, traveller, booking_id=row_id)
     except TypeError:
@@ -325,8 +360,10 @@ def _stopped(row_id) -> bool:
 
 
 def _post_confirmation_card(client, row_id, employee, request_text, picked, employee_dm, traveller):
-    """Send one Block Kit card to the requesting employee with Confirm / Cancel."""
-    blocks = _confirm_blocks(row_id, employee, request_text, picked, traveller)
+    """Send one Block Kit card to the requesting employee with Confirm / Cancel
+    (and, with AUTO_BOOK_SECONDS, a countdown that books unless Edit / Cancel)."""
+    seconds = _auto_book_seconds(employee, picked)
+    blocks = _confirm_blocks(row_id, employee, request_text, picked, traveller, auto_seconds=seconds)
     try:
         msg = client.chat_postMessage(
             channel=employee_dm,
@@ -336,6 +373,90 @@ def _post_confirmation_card(client, row_id, employee, request_text, picked, empl
         db.update(row_id, manager_message_ts=msg["ts"], manager_channel=employee_dm)
     except Exception as e:  # noqa: BLE001
         log.warning("could not post confirmation card to %s: %s", employee, e)
+        return
+    if seconds:
+        at = _utcnow() + timedelta(seconds=seconds)
+        db.update(row_id, auto_book_at=at.isoformat())
+        timer = threading.Timer(seconds, _auto_book, args=(client, row_id, at.isoformat()))
+        timer.daemon = True
+        timer.start()
+
+
+def _trip_columns(picked) -> dict:
+    """The trip's own columns on the booking row (details keeps the whole pick)."""
+    t = picked.get("trip") or {}
+    if not t:
+        return {}
+    return {
+        "trip_type": t.get("trip_type"),
+        "return_date": t.get("return_date"),
+        "return_time_pref": t.get("return_time_pref"),
+        "flex_days": t.get("flex_days"),
+    }
+
+
+def _auto_book_seconds(employee, picked) -> int:
+    """AUTO_BOOK_SECONDS, or 0 when this card must wait for Confirm: DRY_RUN on,
+    no MAX_PRICE or a fare above it, or passenger details still missing."""
+    seconds = config.AUTO_BOOK_SECONDS
+    if not seconds or config.DRY_RUN or not config.MAX_PRICE:
+        return 0
+    price = picked.get("price")
+    if not isinstance(price, (int, float)) or price > config.MAX_PRICE:
+        return 0
+    if picked.get("backend") != "rest" or ticket_policy.multi_ticket_warning(
+        employee, picked.get("passengers_requested")
+    ):
+        return 0
+    profile = traveller_profile.load(employee) or {}
+    if not _validate_for_trip(profile, picked).ok:
+        return 0
+    return seconds
+
+
+def _auto_book(client, row_id, due: str) -> None:
+    """The countdown ran out: book as if the traveller pressed Confirm, unless they
+    pressed Edit or Cancel (auto_book_at cleared / row no longer awaiting_confirm)."""
+    row = db.get(row_id) or {}
+    if row.get("status") != "awaiting_confirm" or row.get("auto_book_at") != due:
+        return
+    employee = row["slack_user"]
+    picked = _row_details(row)
+    traveller = traveller_profile.load(employee) or {}
+    if not _validate_for_trip(traveller, picked).ok:  # profile changed since the card
+        db.update(row_id, auto_book_at=None)
+        return
+    if not db.claim_decision(row_id, employee, "confirmed"):
+        return
+    db.update(row_id, auto_book_at=None)
+    _lock_card(client, row, f"Booked automatically after {config.AUTO_BOOK_SECONDS}s")
+    log.info("row %s: auto-booking after %ss", row_id, config.AUTO_BOOK_SECONDS)
+    run_booking(client, row_id, employee, picked, traveller)
+
+
+def _lock_card(client, row, text, *, buttons: list | None = None) -> None:
+    """Rebuild a stored confirmation card with a status line in place of its buttons
+    (or with `buttons`), for changes that come without a Slack action body."""
+    channel, ts = row.get("manager_channel"), row.get("manager_message_ts")
+    if not (channel and ts):
+        return
+    employee = row["slack_user"]
+    blocks = _confirm_blocks(
+        row["id"],
+        employee,
+        row.get("request") or "",
+        _row_details(row),
+        traveller_profile.load(employee) or {},
+    )
+    if buttons is None:
+        body = {"channel": {"id": channel}, "message": {"ts": ts, "blocks": blocks}}
+        _update_card_as_done(client, body, text)
+        return
+    blocks.insert(-1, {"type": "context", "elements": [{"type": "mrkdwn", "text": text}]})
+    try:
+        client.chat_update(channel=channel, ts=ts, text=text, blocks=blocks)
+    except Exception as e:  # noqa: BLE001
+        log.warning("chat_update failed: %s", e)
 
 
 def _passport_warning(picked, employee=None) -> str | None:
@@ -406,7 +527,7 @@ def _fare_rule_blocks(picked) -> list:
     ]
 
 
-def _confirm_blocks(row_id, employee, request_text, picked, traveller):
+def _confirm_blocks(row_id, employee, request_text, picked, traveller, auto_seconds=0):
     price = picked.get("price")
     currency = picked.get("currency") or config.CURRENCY
     tickets = TICKETS_PER_BOOKING
@@ -435,6 +556,19 @@ def _confirm_blocks(row_id, employee, request_text, picked, traveller):
         },
         {"type": "section", "fields": fields},
     ]
+    if line := rt.trip_line(picked):
+        blocks.insert(1, {"type": "section", "text": {"type": "mrkdwn", "text": f":repeat: *{line}*"}})
+    if why := rt.fare_choice_text(picked, _money):
+        blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": why}]})
+    if picked.get("overridden"):
+        blocks.append(
+            {
+                "type": "context",
+                "elements": [
+                    {"type": "mrkdwn", "text": "Trip details from your choice override the request text."}
+                ],
+            }
+        )
     blocks += _fare_rule_blocks(picked)
     warning = ticket_policy.multi_ticket_warning(employee, picked.get("passengers_requested"), slack=True)
     if warning:
@@ -473,16 +607,25 @@ def _confirm_blocks(row_id, employee, request_text, picked, traveller):
                         "deny": {"type": "plain_text", "text": "Back"},
                     },
                 },
-                {
-                    "type": "button",
-                    "style": "danger",
-                    "text": {"type": "plain_text", "text": "Cancel"},
-                    "action_id": "cancel_booking",
-                    "value": value,
-                },
+                *(
+                    rt.auto_book_buttons(row_id)
+                    if auto_seconds
+                    else [
+                        {
+                            "type": "button",
+                            "style": "danger",
+                            "text": {"type": "plain_text", "text": "Cancel"},
+                            "action_id": "cancel_booking",
+                            "value": value,
+                        }
+                    ]
+                ),
             ],
         }
     )
+    if auto_seconds:
+        countdown = rt.auto_book_text(auto_seconds, rt.trip_line(picked))
+        blocks.insert(-1, {"type": "section", "text": {"type": "mrkdwn", "text": countdown}})
     return blocks
 
 
@@ -501,6 +644,172 @@ def on_confirm(ack, body, client, action):
 def on_cancel(ack, body, client, action):
     ack()
     _handle_decision(body, client, action, "cancelled")
+
+
+# ---------------------------------------------------------------------------
+# Round trips: the return-date question, the auto-book Edit button, and the
+# choices after a return leg failed (slack.round_trip builds the messages)
+# ---------------------------------------------------------------------------
+
+
+def _own_row(body, client, action) -> dict | None:
+    """The row a round-trip button acts on, if the clicker is its traveller."""
+    try:
+        row_id = int(json.loads(action.get("value") or "{}")["row"])
+    except (KeyError, ValueError, TypeError, json.JSONDecodeError):
+        block = str(action.get("block_id") or "")
+        row_id = int(block.rsplit("_", 1)[-1]) if block.rsplit("_", 1)[-1].isdigit() else None
+    row = db.get(row_id) if row_id else None
+    if not row:
+        return None
+    if body["user"]["id"] != row["slack_user"]:
+        channel = body.get("channel", {}).get("id") or body.get("container", {}).get("channel_id")
+        if channel:
+            try:
+                client.chat_postEphemeral(
+                    channel=channel,
+                    user=body["user"]["id"],
+                    text=":no_entry: Only the traveller can choose this.",
+                )
+            except Exception:  # noqa: BLE001
+                pass
+        return None
+    return row
+
+
+def _search_again_with(body, client, action, overrides: dict, label: str) -> None:
+    """Answer the return question: the same request, searched with the chosen trip."""
+    row = _own_row(body, client, action)
+    if not row:
+        return
+    if row["status"] != "need_info" or not _row_details(row).get("search_stopped"):
+        _update_card_as_done(client, body, text=f"Already `{row['status']}`")
+        return
+    db.update(row["id"], status="superseded")
+    _update_card_as_done(client, body, text=f"Chosen: {label}")
+    dm = body.get("channel", {}).get("id") or body.get("container", {}).get("channel_id")
+    start_request(client, row["slack_user"], f"{row['request']} — {label}", dm, trip_overrides=overrides)
+
+
+@app.action(rt.ONE_WAY)
+def on_trip_one_way(ack, body, client, action):
+    ack()
+    _search_again_with(body, client, action, {"trip_type": trip.ONE_WAY}, "one way")
+
+
+@app.action(re.compile(rf"^{rt.PLUS_DAYS}_\d+$"))
+def on_trip_plus_days(ack, body, client, action):
+    ack()
+    days = int(json.loads(action["value"])["days"])
+    _search_again_with(
+        body, client, action, {"trip_type": trip.ROUND_TRIP, "return_in_days": days}, f"back in {days} days"
+    )
+
+
+@app.action(rt.PICK_DATE)
+def on_trip_pick_date(ack, body, client, action):
+    ack()
+    picked = action.get("selected_date")
+    row = _own_row(body, client, action)
+    if not (row and picked):
+        return
+    depart = (_row_details(row).get("extracted") or {}).get("date_from")
+    if depart and picked < depart:
+        dm = body.get("channel", {}).get("id") or body.get("container", {}).get("channel_id")
+        client.chat_postEphemeral(
+            channel=dm,
+            user=row["slack_user"],
+            text=f":warning: The return date must be on or after the departure ({depart}). Pick again.",
+        )
+        return
+    _search_again_with(
+        body, client, action, {"trip_type": trip.ROUND_TRIP, "return_date": picked}, f"back {picked}"
+    )
+
+
+@app.action(rt.AUTO_EDIT)
+def on_auto_book_edit(ack, body, client, action):
+    """Stop the countdown; the card keeps Confirm & book / Cancel."""
+    ack()
+    row = _own_row(body, client, action)
+    if not row or row["status"] != "awaiting_confirm":
+        return
+    db.update(row["id"], auto_book_at=None)
+    row = db.get(row["id"]) or row
+    _lock_card(
+        client,
+        row,
+        ":pause_button: Automatic booking stopped. Press *Confirm & book* when ready, "
+        "or *Cancel* and send a corrected request.",
+        buttons=[],
+    )
+
+
+@app.action(rt.RETRY_RETURN)
+def on_retry_return(ack, body, client, action):
+    ack()
+    row = _own_row(body, client, action)
+    if (
+        not row
+        or row.get("leg") != "return"
+        or row["status"] in ("completed", "confirmed", "booking_started")
+    ):
+        return
+    _update_card_as_done(client, body, text="Retrying the return flight")
+    db.update(row["id"], status="confirmed")
+    threading.Thread(
+        target=run_booking,
+        args=(
+            client,
+            row["id"],
+            row["slack_user"],
+            _row_details(row),
+            traveller_profile.load(row["slack_user"]) or {},
+        ),
+        daemon=True,
+    ).start()
+
+
+@app.action(rt.ALT_RETURN)
+def on_alt_return(ack, body, client, action):
+    """Search the return as a new one-way request."""
+    ack()
+    row = _own_row(body, client, action)
+    if not row or row.get("leg") != "return":
+        return
+    d = _row_details(row)
+    db.update(row["id"], status="replaced")
+    _update_card_as_done(client, body, text="Searching another return flight")
+    dm = body.get("channel", {}).get("id") or body.get("container", {}).get("channel_id")
+    text = f"{d.get('origin')} to {d.get('destination')} {d.get('depart_date')} one way"
+    start_request(client, row["slack_user"], text, dm, trip_overrides={"trip_type": trip.ONE_WAY})
+
+
+@app.action(rt.CANCEL_OUTBOUND)
+def on_cancel_outbound(ack, body, client, action):
+    """No automatic cancel (LetsFG has no flight-cancel API): the travel desk is alerted."""
+    ack()
+    row = _own_row(body, client, action)
+    if not row or row.get("leg") != "return":
+        return
+    out = db.get(row.get("pair_id")) or {}
+    out_d = _row_details(out)
+    reason = (
+        f"Return leg (request #{row['id']}) could not be booked; the traveller asks to CANCEL the "
+        f"outbound ticket PNR {out.get('pnr') or '?'} (request #{out.get('id')}, LetsFG booking "
+        f"{out.get('booking_ref') or '?'}). Nothing was cancelled automatically."
+    )
+    told = _escalate(client, out.get("id") or row["id"], row["slack_user"], out_d, reason)
+    posted = _ops_alert(client, f":rotating_light: <@{row['slack_user']}>: {reason}")
+    db.update(row["id"], status="cancelled")
+    _update_card_as_done(client, body, text="Ops alerted to cancel the outbound")
+    _dm(
+        client,
+        row["slack_user"],
+        ":information_source: I've asked the travel desk to cancel your outbound ticket "
+        f"(PNR {out.get('pnr') or '?'}). It is *not* cancelled yet — they'll confirm with you. "
+        + (told if not posted else "The ops channel has been told."),
+    )
 
 
 def _handle_decision(body, client, action, decision):
@@ -947,9 +1256,24 @@ def run_booking(client, row_id, employee, picked, traveller):
     except Exception as e:  # noqa: BLE001 — Slack API failure must not stop the booking thread
         log.warning("open DM to employee %s failed: %s", employee, e)
 
+    if picked.get("legs"):
+        # Two one-way tickets: this row books the outbound; the return gets its own
+        # row once the outbound is ticketed (_start_return_leg). LetsFG has no holds.
+        outbound, back = picked["legs"]
+        picked = {
+            **picked,
+            **outbound,
+            "legs": None,
+            "return_leg": back,
+            "split_summary": picked.get("summary"),
+        }
+        db.update(row_id, leg="outbound", price=outbound.get("price"), details=picked)
     agent = agent_factory.get_agent()
     try:
-        result = _call_agent_confirm(agent, picked, traveller, row_id)
+        if picked.get("leg") == "return" and config.DRY_RUN_FAIL_RETURN:
+            result = {"status": "failed", "message": "Simulated return-leg failure (DRY_RUN_FAIL_RETURN)."}
+        else:
+            result = _call_agent_confirm(agent, picked, traveller, row_id)
     except Exception as e:  # noqa: BLE001
         log.exception("confirm failed for row %s", row_id)
         db.update(row_id, status="failed", details={"error": str(e)})
@@ -1017,11 +1341,30 @@ def _handle_book_result(client, row_id, employee, employee_dm, picked, result, *
     id_line = f"\n:identification_card: {_DOMESTIC_ID_LINE}" if domestic else ""
 
     if status == "picked":  # DRY_RUN
+        if picked.get("return_leg"):
+            _notify(
+                client, employee_dm, f":test_tube: *Dry run* — outbound would be booked: {summary} · {price}"
+            )
+            _start_return_leg(client, row_id, employee, employee_dm, picked, {"pnr": "DRYRUN"})
+            return
+        if picked.get("leg") == "return":
+            out = db.get(picked.get("pair_id")) or {}
+            text = (
+                f":test_tube: *Dry run* — both tickets would be booked:\n"
+                f"*Outbound* {_row_details(out).get('summary', '?')}\n*Return* {summary} · {price}"
+                "\n(DRY_RUN=true in .env)"
+            )
+            _notify(client, employee_dm, text)
+            return
         _notify(
             client,
             employee_dm,
             f":test_tube: *Dry run* — would book: {summary} · {price}{id_line}\n(DRY_RUN=true in .env)",
         )
+        return
+    if status in ("no_match", "need_info", "setup_required", "failed") and picked.get("leg") == "return":
+        db.update(row_id, status=status, details={**picked, **result})
+        _return_leg_failed(client, row_id, employee, employee_dm, msg or status)
         return
     if status in ("no_match", "need_info", "setup_required", "failed"):
         if retry:
@@ -1049,6 +1392,88 @@ def _handle_book_result(client, row_id, employee, employee_dm, picked, result, *
 
 
 _NOTHING_BOOKED = ("cancelled", "failed", "no_match", "need_info", "setup_required", "payment_blocked")
+
+
+def _start_return_leg(client, out_row_id, employee, employee_dm, out_details, out_status) -> int | None:
+    """The outbound of two one-way tickets is issued: book the return as its own
+    row, linked both ways (pair_id), on a background thread. Returns its row id."""
+    out_row = db.get(out_row_id) or {}
+    back = out_details.get("return_leg") or {}
+    if not back or _row_details(out_row).get("return_row"):
+        return None  # nothing to book, or already started (a repeated status poll)
+    ret_id, _key = db.new_request(
+        employee,
+        f"{out_row.get('request', '')} (return)",
+        config.AI_PROVIDER,
+        thread_ts=out_row.get("slack_thread_ts"),
+    )
+    ret_pick = {
+        **back,
+        "provider": out_details.get("provider"),
+        "backend": out_details.get("backend"),
+        "trip": out_details.get("trip"),
+        "leg": "return",
+        "pair_id": out_row_id,
+    }
+    db.update(
+        ret_id,
+        status="confirmed",
+        approver=employee,
+        approval_ts=_utcnow().isoformat(),
+        confirmed_via=out_row.get("confirmed_via"),
+        price=back.get("price"),
+        currency=back.get("currency"),
+        details=ret_pick,
+        leg="return",
+        pair_id=out_row_id,
+        **_trip_columns(out_details),
+    )
+    # The outbound's final status (PNR, ticket link) is kept for the two-ticket message.
+    out_now = _row_details(db.get(out_row_id))
+    db.update(
+        out_row_id,
+        pair_id=ret_id,
+        details={
+            **out_details,
+            **out_now,
+            "return_row": ret_id,
+            "_outbound_status": out_status,
+            "return_leg": back,
+        },
+    )
+    log.info("row %s: outbound issued; booking the return as row %s", out_row_id, ret_id)
+    threading.Thread(
+        target=run_booking,
+        args=(client, ret_id, employee, ret_pick, traveller_profile.load(employee) or {}),
+        daemon=True,
+    ).start()
+    return ret_id
+
+
+def _return_leg_failed(client, ret_row_id, employee, employee_dm, reason) -> None:
+    """Outbound ticketed, return not: ask the traveller (Retry / Another flight /
+    Cancel outbound — which alerts ops) and tell the travel admins."""
+    ret = db.get(ret_row_id) or {}
+    out = db.get(ret.get("pair_id")) or {}
+    pnr = out.get("pnr") or (_row_details(out).get("_outbound_status") or {}).get("pnr")
+    out = {**out, "pnr": pnr}
+    blocks = rt.return_failed_blocks(ret_row_id, out, str(reason))
+    text = f"Your outbound ticket is booked (PNR {out.get('pnr') or '?'}) but the return flight was not."
+    log.warning("row %s: return leg failed after outbound row %s: %s", ret_row_id, out.get("id"), reason)
+    posted = False
+    if employee_dm:
+        try:
+            client.chat_postMessage(channel=employee_dm, text=text, blocks=blocks)
+            posted = True
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not post return-leg choices: %s", type(e).__name__)
+    if not posted:
+        _dm(client, employee, text, blocks)
+    _ops_alert(
+        client,
+        f":warning: Round trip half booked for <@{employee}>: outbound PNR {out.get('pnr') or '?'} "
+        f"(request #{out.get('id')}), return request #{ret_row_id} failed: {reason}",
+    )
 
 
 def _book_result_after_cancel(client, row_id, employee, picked, result):
@@ -1164,7 +1589,29 @@ def _record_final_status(client, row_id, employee_dm, st, *, domestic=False) -> 
             details=st,
         )
         _mirror_to_ops(row_id, _row_details(before))
+        leg_details = _row_details(before)
+        if leg_details.get("return_leg"):
+            # Outbound of two one-way tickets: book the return now; both tickets go out together.
+            _notify(
+                client,
+                employee_dm,
+                f":white_check_mark: Outbound ticket issued (PNR *{st.get('pnr')}*). Booking your return "
+                "flight now — I'll send both tickets together.",
+            )
+            employee = before.get("slack_user")
+            _start_return_leg(client, row_id, employee, employee_dm, leg_details, st)
+            return True
+        if leg_details.get("leg") == "return":
+            out = db.get(leg_details.get("pair_id")) or {}
+            out_d = _row_details(out)
+            text = rt.both_tickets_text(
+                out, out_d.get("_outbound_status") or {}, out_d, before, st, leg_details, _money
+            )
+            _notify(client, employee_dm, text)
+            return True
         text = f":ticket: *Ticket issued!* PNR: *{st.get('pnr')}*\nTotal: {charged} {st.get('currency', '')}"
+        if line := rt.trip_line(leg_details):
+            text += f"\n:repeat: {line} — one ticket covers both flights."
         if st.get("ticket_url"):
             text += f"\nTicket: {st['ticket_url']}"
         if domestic:
@@ -1180,6 +1627,10 @@ def _record_final_status(client, row_id, employee_dm, st, *, domestic=False) -> 
         )
         if state != "needs_attention":  # needs_attention may still be charged: leave the debit pending
             _track_in_ops(row_id, "cancelled" if state == "cancelled" else "failed", reason=state)
+        row = db.get(row_id) or {}
+        if row.get("leg") == "return" and state != "needs_attention":
+            _return_leg_failed(client, row_id, row.get("slack_user"), employee_dm, st.get("message") or state)
+            return True
         _notify(client, employee_dm, f":warning: Booking {state}. {st.get('message', '')}")
         return True
     return False
@@ -1577,6 +2028,9 @@ def _close_payment(client, row, employee_dm, status, reason):
     for user in _approvers(row):
         if user != employee:
             _dm(client, user, f"Request #{row_id} (<@{employee}>): {text}")
+    if row.get("leg") == "return":
+        _return_leg_failed(client, row_id, employee, employee_dm, text)
+        return
     blocks = _search_again_blocks(text + "\nWant me to look again?", row_id)
     if employee_dm:
         try:

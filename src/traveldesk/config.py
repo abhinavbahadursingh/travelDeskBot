@@ -98,6 +98,9 @@ SPLIT_MIN_SAVINGS_PCT = float(_opt("SPLIT_MIN_SAVINGS_PCT", "10"))
 # After LetsFG answers a search with 402/429 (allowance used up), round trips
 # use the combined fare only for this long.
 SPLIT_PAUSE_MINUTES = float(_opt("SPLIT_PAUSE_MINUTES", "60"))
+# Testing only, and only while DRY_RUN is on: the return leg of a split round
+# trip "fails", so the partial-failure choices can be tried without real money.
+DRY_RUN_FAIL_RETURN = DRY_RUN and _opt("DRY_RUN_FAIL_RETURN", "false").lower() in ("1", "true", "yes")
 # Health signal: one "heartbeat" log line this often (0 = off).
 HEARTBEAT_SECONDS = int(_opt("HEARTBEAT_SECONDS", "300"))
 # Web /book searches that can run at once (each mostly waits on LetsFG); more queue.
