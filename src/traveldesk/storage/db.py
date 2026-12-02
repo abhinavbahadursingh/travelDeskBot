@@ -56,6 +56,10 @@ _COLUMNS = [
     ("cancel_notified_at", "TEXT"),
     # 'web' when the traveller confirmed on the web page; empty for a Slack Confirm click.
     ("confirmed_via", "TEXT"),
+    # When the row last became awaiting_confirm: the time the fare on its card was quoted.
+    ("quoted_at", "TEXT"),
+    # ISO UTC: when an unpaid pay link went to the backup approvers / ops channel.
+    ("pay_escalated_at", "TEXT"),
 ]
 
 # `approver` values the web UI writes when it cancels a request:
@@ -175,6 +179,8 @@ def update(row_id: int, **fields) -> None:
     """Write fields to a row. A 'cancelled' status is final: a later status
     write is ignored (the other fields are still recorded), so a background
     step that finishes after a cancel can't bring the request back to life."""
+    if fields.get("status") == "awaiting_confirm" and "quoted_at" not in fields:
+        fields["quoted_at"] = _now()  # a new card: its fare's age counts from now
     if "details" in fields and not isinstance(fields["details"], str):
         fields["details"] = json.dumps(fields["details"], ensure_ascii=False)
     cols = ", ".join(
@@ -486,6 +492,29 @@ def unfinished_bookings() -> list[dict]:
         rows = c.execute(
             f"SELECT * FROM bookings WHERE booking_ref IS NOT NULL AND status NOT IN ({placeholders})",
             terminal,
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def quote_age_minutes(row: dict) -> float | None:
+    """Minutes since the fare on the row's confirmation card was quoted (None if unknown).
+    Rows from before quoted_at existed fall back to created_at."""
+    stamp = row.get("quoted_at") or row.get("created_at")
+    try:
+        return (datetime.now() - datetime.fromisoformat(stamp)).total_seconds() / 60
+    except (TypeError, ValueError):
+        return None
+
+
+def timed_out_bookings(within_hours: float) -> list[dict]:
+    """Rows that stopped polling at 'timeout' (a booking_ref, no final status from
+    LetsFG yet), created in the last `within_hours`: re-checked until LetsFG settles them."""
+    with _lock, _conn() as c:
+        c.row_factory = sqlite3.Row
+        rows = c.execute(
+            "SELECT * FROM bookings WHERE status='timeout' AND booking_ref IS NOT NULL "
+            "AND datetime(created_at) > datetime('now', 'localtime', ?) ORDER BY id",
+            (f"-{float(within_hours)} hours",),
         ).fetchall()
         return [dict(r) for r in rows]
 

@@ -136,6 +136,12 @@ def check_booking(
         info = None
     requoted: BookingResult | None = None
     drop = (fare_paid - quote.fare_paise) if quote.available and quote.fare_paise is not None else 0
+    quote_currency = str(((quote.offer.raw if quote.offer else {}) or {}).get("currency") or "INR").upper()
+    if drop and quote_currency != "INR":
+        # fare_paid is INR (a non-INR booking was converted when recorded); a quote in
+        # another currency can't be compared with it without guessing a rate.
+        log.info("booking %s: re-quote is in %s, fare drop not checked", bid, quote_currency)
+        drop = 0
     if status is BookingStatus.HELD and drop >= cfg.fare_drop_threshold_paise:
         target = quote.offer or replace(offer, fare_paise=quote.fare_paise)
         try:

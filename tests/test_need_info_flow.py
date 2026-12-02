@@ -227,7 +227,7 @@ def threads(monkeypatch):
         bot_app.threading,
         "Thread",
         lambda target=None, args=(), kwargs=None, **_k: SimpleNamespace(
-            start=lambda: started.append((target, args))
+            start=lambda: started.append((target, args, kwargs or {}))
         ),
     )
     return started
@@ -356,7 +356,7 @@ def test_documents_submission_saves_and_retries(traveller, client, threads):
     )
     ack.assert_called_once_with()
     assert secure_store.load(traveller)["passport_issue"] == "2022-05-02"
-    assert threads == [(bot_app.run_document_retry, (client, rid, traveller))]
+    assert threads == [(bot_app.run_document_retry, (client, rid, traveller), {})]
     assert all(PASSPORT_NO not in t for t in texts(client))
     assert any("•••726" in t for t in texts(client))
 
@@ -462,6 +462,29 @@ def test_expired_offer_on_retry_triggers_reprice(traveller, client, live, thread
     assert threads[0][0] is bot_app.reprice_and_reconfirm
 
 
+@pytest.mark.parametrize("flag", ["offer_expired", "price_changed"])
+def test_expired_offer_on_first_confirm_triggers_reprice(traveller, client, threads, flag):
+    rid, _ = db.new_request(traveller, "DEL to BOM", "claude")
+    p = picked(domestic=True)
+    bot_app._handle_book_result(
+        client, rid, traveller, "DCH", p, {"status": "failed", flag: True, "message": "x"}
+    )
+    assert db.get(rid)["status"] == "expired"
+    target, _args, kwargs = threads[0]
+    assert target is bot_app.reprice_and_reconfirm and kwargs == {"retry": False}
+    assert not any("Not booked" in t for t in texts(client))
+
+
+def test_expired_offer_web_only_is_not_repriced(traveller, client, threads):
+    rid, _ = db.new_request(traveller, "DEL to BOM", "claude")
+    quiet = bot_app._QuietForTraveller(client, traveller)
+    bot_app._handle_book_result(
+        quiet, rid, traveller, None, picked(domestic=True),
+        {"status": "failed", "offer_expired": True, "message": "expired"},
+    )  # fmt: skip
+    assert threads == [] and db.get(rid)["status"] == "failed"
+
+
 def _search(monkeypatch, *offers):
     monkeypatch.setattr(
         bot_app.letsfg_rest,
@@ -488,6 +511,7 @@ def test_reprice_with_new_price_asks_for_approval_again(traveller, client, monke
     bot_app.reprice_and_reconfirm(client, rid, traveller, "DCH", p, {})
     card = _cards(client)[0]
     assert "price changed from 5200.0 to 5600.0" in json.dumps(card["blocks"])
+    assert "saved passport details" in json.dumps(card["blocks"])
     with sqlite3.connect(db.config.DATABASE_PATH) as c:
         new_id, status, details = c.execute(
             "SELECT id, status, details FROM bookings ORDER BY id DESC LIMIT 1"
@@ -496,6 +520,15 @@ def test_reprice_with_new_price_asks_for_approval_again(traveller, client, monke
     assert status == "awaiting_confirm" and new_id != rid
     assert d["offer_id"] == "OFF-NEW" and d["search_id"] == "S2" and d["price"] == 5600
     assert d["required_fields"] == sorted(DOC_FIELDS) and d["book_attempt"] == 0
+
+
+def test_reprice_on_first_confirm_does_not_mention_passport(traveller, client, monkeypatch):
+    rid = docs_row(traveller)
+    _search(monkeypatch, offer("OFF-NEW", "2026-12-05T07:10:00", 5600))
+    p = json.loads(db.get(rid)["details"])
+    bot_app.reprice_and_reconfirm(client, rid, traveller, "DCH", p, {}, retry=False)
+    blocks = json.dumps(_cards(client)[0]["blocks"])
+    assert "Please approve again" in blocks and "saved passport details" not in blocks
 
 
 def test_reprice_when_flight_gone_says_so(traveller, client, monkeypatch):

@@ -1,6 +1,10 @@
 """JSON HTTP API for the /book page (stdlib only). Run: python -m traveldesk.web
 
-  GET  /api/book/travellers            people in travellers.json
+  POST /api/book/login                 {username, password, user?} → {session, user, username}
+                                       sign in as a traveller (web/user_auth.py); send the token
+                                       as header X-User-Session on every other /api/book call
+  POST /api/book/logout
+  GET  /api/book/travellers            people in travellers.json (+ `username`: their Slack name)
   POST /api/book/searches              {user, text}        → 202 {id, status: "running"}
   GET  /api/book/searches/<id>         status, picks and all bookable flights
   POST /api/book/searches/<id>/reply   {user, text}        → 202 new search (original text + reply),
@@ -28,7 +32,9 @@ A 409 with `needs` means passenger details are missing: `needs.fields` is the fo
 to show; send the typed values back as `details`. A 422 has `field_errors`.
 
 Binds to 127.0.0.1 by default: the page reaches it through the UI's dev/preview
-server proxy. There is no login, so don't expose it beyond a trusted machine.
+server proxy. Booking calls act as the signed-in traveller (the `user` field must
+match the session, or be left out); the default password is 0000, so don't
+expose it beyond a trusted machine.
 """
 
 from __future__ import annotations
@@ -43,7 +49,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
 from traveldesk import timing
-from traveldesk.web import admin, admin_auth, admin_drafts, booking
+from traveldesk.web import admin, admin_auth, admin_drafts, booking, user_auth
 from traveldesk.web.searches import FOLLOW_UP_STATUSES, SearchStore, follow_up_text
 
 log = logging.getLogger("traveldesk.web")
@@ -64,6 +70,7 @@ class Api:
         self.slack_client = slack_client
         self.routes: list[tuple[str, re.Pattern, Callable[..., Response]]] = [
             ("GET", re.compile(r"^/api/book/travellers$"), self.list_travellers),
+            ("POST", re.compile(r"^/api/book/login$"), self.user_login),
             ("POST", re.compile(r"^/api/book/searches$"), self.start_search),
             ("GET", re.compile(r"^/api/book/searches/([\w-]+)$"), self.get_search),
             ("POST", re.compile(r"^/api/book/searches/([\w-]+)/reply$"), self.reply_to_search),
@@ -84,6 +91,8 @@ class Api:
     def handle(self, method: str, path: str, body: dict, headers=None) -> Response:
         if method == "POST" and path == "/api/admin/logout":
             return 200, admin_auth.logout(headers)
+        if method == "POST" and path == "/api/book/logout":
+            return 200, user_auth.logout(headers)
         if path == "/api/admin/draft":
             return self._draft(method, body, headers)
         for m, pattern, fn in self.routes:
@@ -92,6 +101,8 @@ class Api:
                     who = None
                     if path.startswith("/api/admin/") and path != "/api/admin/login":
                         who = admin_auth.require(headers)
+                    if path.startswith("/api/book/") and path not in _OPEN_BOOK_PATHS:
+                        body = _as_signed_in(body, headers)
                     result = fn(match, body)
                     if who and fn == self.admin_create:
                         admin_drafts.delete(who)  # the traveller is saved: the draft is done
@@ -117,6 +128,9 @@ class Api:
     def list_travellers(self, _m, _body) -> Response:
         return 200, booking.travellers()
 
+    def user_login(self, _m, body) -> Response:
+        return 200, user_auth.login(body)
+
     def start_search(self, _m, body) -> Response:
         user, text = str(body.get("user") or ""), str(body.get("text") or "").strip()
         if not text or len(text) > _MAX_TEXT:
@@ -124,11 +138,15 @@ class Api:
         booking.require_traveller(user)
         return 202, self.searches.start(user, text).to_json()
 
-    def get_search(self, m, _body) -> Response:
+    def get_search(self, m, body) -> Response:
         job = self.searches.get(m.group(1))
-        if job and job.status != "running":
+        if not job:
+            return 404, {"error": "Search not found or expired. Search again."}
+        if body.get("user") and job.user != body["user"]:
+            return 403, {"error": "This search belongs to someone else."}
+        if job.status != "running":
             job.delivered()
-        return (200, job.to_json()) if job else (404, {"error": "Search not found or expired. Search again."})
+        return 200, job.to_json()
 
     def reply_to_search(self, m, body) -> Response:
         """Like a Slack thread reply under a stopped search: add or correct details
@@ -209,6 +227,23 @@ class Api:
 
     def admin_delete(self, m, _body) -> Response:
         return 200, admin.delete_traveller(m.group(1))
+
+
+_OPEN_BOOK_PATHS = {"/api/book/travellers", "/api/book/login"}
+
+
+def _as_signed_in(body: dict, headers) -> dict:
+    """Booking calls act as the signed-in traveller: `user` is filled in from the
+    session, and a different `user` is refused (switching needs a new sign-in)."""
+    if not user_auth.REQUIRED:
+        return body
+    who = user_auth.require(headers)
+    asked = str(body.get("user") or "")
+    if asked and asked != who:
+        raise booking.BookingError(
+            403, "You're signed in as someone else. Sign in as this traveller first.", sign_in=True
+        )
+    return {**body, "user": who}
 
 
 _ADMIN_LIST = re.compile(r"^/api/admin/travellers$")

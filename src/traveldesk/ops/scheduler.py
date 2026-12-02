@@ -53,7 +53,24 @@ def group_poll_job() -> None:
     poll_pending(get_supplier(), getattr(notifier, "client", None), ticket_timeout=cfg.ticket_timeout)
 
 
-JOBS = {"watchdog": watchdog_job, "digest": digest_job, "group_poll": group_poll_job}
+def ledger_catchup_job() -> None:
+    """Completed bot bookings not yet in the ledger (e.g. no FX rate at ticket time) → recorded."""
+    from pathlib import Path
+
+    from traveldesk.ops.legacy import catch_up
+    from traveldesk.ops.settings import project_root
+
+    cfg = get_settings()
+    path = Path(cfg.database_path)  # the bot's bookings table is always in this SQLite file
+    catch_up(str(path if path.is_absolute() else project_root() / path), days=cfg.ledger_catchup_days)
+
+
+JOBS = {
+    "watchdog": watchdog_job,
+    "digest": digest_job,
+    "group_poll": group_poll_job,
+    "ledger_catchup": ledger_catchup_job,
+}
 
 
 def build_scheduler(cfg: OpsSettings | None = None) -> BlockingScheduler:
@@ -77,6 +94,16 @@ def build_scheduler(cfg: OpsSettings | None = None) -> BlockingScheduler:
         max_instances=1,
         coalesce=True,
         misfire_grace_time=3 * 3600,  # machine asleep at 19:00 → still post when it wakes, same evening
+        replace_existing=True,
+    )
+    sched.add_job(
+        ledger_catchup_job,
+        IntervalTrigger(minutes=30),
+        id="ledger_catchup",
+        next_run_time=utcnow(),
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=1800,
         replace_existing=True,
     )
     sched.add_job(

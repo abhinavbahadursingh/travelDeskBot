@@ -204,3 +204,30 @@ def test_price_check_one_stop_and_round_trip_search_params(monkeypatch):
 def test_letsfg_requote_hold_unsupported():
     with pytest.raises(SupplierUnsupported):
         LetsFGSupplier().requote_hold("bk", make_offer(), trace_id="t")
+
+
+def test_foreign_airport_times_use_its_time_zone():
+    raw = {
+        "id": "wo_2",
+        "price": 30000.0,
+        "outbound": {
+            "segments": [
+                {
+                    "airline": "EK",
+                    "flight_no": "EK510",
+                    "origin": "DXB",
+                    "destination": "DEL",
+                    "departure": "2026-12-01T06:05:00",  # Dubai, UTC+4
+                    "arrival": "2026-12-01T10:35:00",  # Delhi, UTC+5:30
+                }
+            ]
+        },
+    }
+    o = offer_from_raw(raw, "ws_2")
+    assert o.depart_at == datetime(2026, 12, 1, 2, 5, tzinfo=UTC)
+    assert o.arrive_at == datetime(2026, 12, 1, 5, 5, tzinfo=UTC)
+
+
+def test_unknown_airport_time_is_left_blank():
+    raw = {**RAW, "outbound": {"segments": [{**RAW["outbound"]["segments"][0], "origin": "ZZQ"}]}}
+    assert offer_from_raw(raw, "ws").depart_at is None

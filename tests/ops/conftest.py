@@ -32,3 +32,26 @@ def ops_session(db_url):
     ops_db.configure(db_url)
     yield ops_db.session_scope
     ops_db.engine().dispose()
+
+
+@pytest.fixture
+def fx_api(monkeypatch):
+    """Stand-in for the Frankfurter API: set ["rate"] (INR per unit) or ["fail"]; ["calls"] records
+    (date, currency) asked. The rate's date echoes the day asked for."""
+    import httpx
+
+    from traveldesk.ops import fx
+
+    state = {"rate": 90.0, "fail": False, "calls": []}
+
+    def get(url, params=None, timeout=None):
+        day = url.rstrip("/").rsplit("/", 1)[-1]
+        state["calls"].append((day, params["from"]))
+        if state["fail"]:
+            raise httpx.ConnectError("offline")
+        req = httpx.Request("GET", url)
+        body = {"amount": 1.0, "base": params["from"], "date": day, "rates": {"INR": state["rate"]}}
+        return httpx.Response(200, json=body, request=req)
+
+    monkeypatch.setattr(fx.httpx, "get", get)
+    return state

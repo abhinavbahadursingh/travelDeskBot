@@ -229,6 +229,13 @@ class Booking(Base):
     itc_eligible: Mapped[bool | None] = mapped_column(Boolean)
     itc_status: Mapped[ItcStatus | None] = mapped_column(_enum(ItcStatus, "itc_status"))
 
+    # Booked in another currency: what was charged, and the INR rate used for fare_paise
+    # (traveldesk.ops.fx, the booking date's rate). NULL = booked in INR.
+    original_currency: Mapped[str | None] = mapped_column(String(3))
+    original_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
+    fx_rate: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))  # INR per 1 unit of original_currency
+    fx_rate_date: Mapped[date | None] = mapped_column(Date)  # the published rate's date (weekends: Friday's)
+
     @validates("status")
     def _stamp_status_change(self, _key, value):
         new = BookingStatus(value)
@@ -333,3 +340,18 @@ class RosterMember(Base):
     request: Mapped[Request] = relationship()
     traveler: Mapped[Traveler | None] = relationship()
     booking: Mapped[Booking | None] = relationship()
+
+
+class FxRate(Base):
+    """Cached INR exchange rates (traveldesk.ops.fx): one row per currency and requested day."""
+
+    __tablename__ = "ops_fx_rates"
+    __table_args__ = (UniqueConstraint("currency", "on_date", name="uq_ops_fx_rates_currency_date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    currency: Mapped[str] = mapped_column(String(3))
+    on_date: Mapped[date] = mapped_column(Date)  # the day asked for
+    rate: Mapped[Decimal] = mapped_column(Numeric(18, 8))  # INR per 1 unit of currency
+    rate_date: Mapped[date] = mapped_column(Date)  # the day the rate was published
+    source: Mapped[str] = mapped_column(String(64))
+    fetched_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

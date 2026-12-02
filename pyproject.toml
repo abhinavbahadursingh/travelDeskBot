@@ -21,6 +21,8 @@ dependencies = [
     "alembic>=1.13,<2",
     "pydantic-settings>=2.4,<3",
     "apscheduler>=3.10,<4",
+    # airport → time zone (flight times outside India)
+    "airportsdata>=20240316",
 ]
 
 [project.optional-dependencies]

@@ -138,6 +138,13 @@ def start_request(client, user, text, dm, received: float | None = None):
         return
 
     traveller = traveller_profile.load(user)
+    if not traveller and config.TRAVELLERS_ERROR:
+        client.chat_postMessage(
+            channel=dm,
+            text=":warning: The traveller list (travellers.json) can't be read right now, so I can't "
+            "search. The travel admins have been told; try again once it's fixed.",
+        )
+        return
     if not traveller:
         client.chat_postMessage(
             channel=dm,
@@ -530,6 +537,14 @@ def _handle_decision(body, client, action, decision):
         _update_card_as_done(client, body, text=f"Already `{row['status']}`")
         return
 
+    if decision == "confirmed" and _card_is_stale(row):
+        if _reprice_stale_card(client, row, actor):
+            _update_card_as_done(client, body, text="Fare too old: re-checking the price")
+        else:
+            latest = db.get(row_id) or {}
+            _update_card_as_done(client, body, text=f"Already `{latest.get('status')}`")
+        return
+
     # Collect missing passenger details first; the decision is only claimed
     # once they are complete, so the card stays usable until then.
     if decision == "confirmed" and _request_passenger_details(client, row, body.get("trigger_id")):
@@ -821,6 +836,12 @@ def _handle_passenger_details(ack, body, client, view):
         _dm(client, actor, ":warning: Still can't book: " + res.summary())
         return
 
+    if row["status"] == "awaiting_confirm" and _card_is_stale(row):
+        # The form stayed open past the card's lifetime: re-price before booking.
+        if not _reprice_stale_card(client, row, actor):
+            latest = db.get(row_id) or {}
+            _dm(client, actor, f"This booking is already `{latest.get('status')}`.")
+        return
     if row["status"] != "awaiting_confirm" or not db.claim_decision(row_id, actor, "confirmed"):
         latest = db.get(row_id) or {}
         _dm(client, actor, f"This booking is already `{latest.get('status')}`.")
@@ -846,6 +867,44 @@ def _handle_passenger_details(ack, body, client, view):
         args=(client, row_id, actor, picked, traveller_profile.load(actor) or {}),
         daemon=True,
     ).start()
+
+
+def _card_is_stale(row) -> bool:
+    """True if the fare on this confirmation card is older than CONFIRM_CARD_MINUTES."""
+    if config.CONFIRM_CARD_MINUTES <= 0:
+        return False
+    age = db.quote_age_minutes(row)
+    return age is not None and age > config.CONFIRM_CARD_MINUTES
+
+
+def _reprice_stale_card(client, row, actor) -> bool:
+    """Confirm on a card whose fare is too old: re-check the same flight and post a
+    new card at the current price instead of booking the old one. False if another
+    click already decided the row."""
+    row_id = row["id"]
+    if not db.claim_decision(row_id, actor, "confirmed"):
+        return False
+    picked = _row_details(row)
+    db.update(row_id, status="expired", details={**picked, "card_stale": True})
+    log.info("row %s: Confirm on a card older than %s min; re-pricing", row_id, config.CONFIRM_CARD_MINUTES)
+    employee_dm = None
+    try:
+        employee_dm = client.conversations_open(users=row["slack_user"])["channel"]["id"]
+    except Exception as e:  # noqa: BLE001
+        log.warning("open DM to employee %s failed: %s", row["slack_user"], e)
+    _notify(
+        client,
+        employee_dm,
+        f":hourglass: That fare was quoted over {config.CONFIRM_CARD_MINUTES:g} minutes ago, "
+        "so I'm re-checking the price before booking. Nothing was booked or charged.",
+    )
+    threading.Thread(
+        target=reprice_and_reconfirm,
+        args=(client, row_id, row["slack_user"], employee_dm, picked, {}),
+        kwargs={"retry": False, "stale": True},
+        daemon=True,
+    ).start()
+    return True
 
 
 def _update_card_as_done(client, body, text):
@@ -922,11 +981,17 @@ def _handle_book_result(client, row_id, employee, employee_dm, picked, result, *
             client, employee_dm, ":hourglass: This booking is already waiting for payment on its secure link."
         )
         return
-    if retry and (result.get("offer_expired") or result.get("price_changed")):
+    if (result.get("offer_expired") or result.get("price_changed")) and not isinstance(
+        client, _QuietForTraveller
+    ):
+        # Fare expired or its price moved (first Confirm or the retry after adding
+        # documents): re-price the same flight and ask the traveller to approve again.
+        # Web-only bookings can't get a Slack card, so they fall through to "Not booked".
         db.update(row_id, status="expired", details={**picked, **result})
         threading.Thread(
             target=reprice_and_reconfirm,
             args=(client, row_id, employee, employee_dm, picked, result),
+            kwargs={"retry": retry},
             daemon=True,
         ).start()
         return
@@ -1061,53 +1126,94 @@ def watch_booking(client, row_id, employee_dm, booking_ref, domestic=False):
                     f":point_right: LetsFG needs payment approval: {st['approve_url']}\n"
                     "_Payment is not complete until LetsFG confirms the ticket._",
                 )
-        if state == "completed" and not st.get("pnr"):
-            state = "needs_attention"
-            st = {
-                **st,
-                "status": state,
-                "message": "LetsFG reported completed without a PNR — check with LetsFG.",
-            }
-        if state == "completed":
-            charged = st.get("charged_amount")
-            if charged is None:
-                charged = st.get("total")
-            before = db.get(row_id) or {}
-            db.update(
-                row_id,
-                status="completed",
-                pnr=st.get("pnr"),
-                payment_status="paid",
-                charged_amount=charged,
-                details=st,
-            )
-            _mirror_to_ops(row_id, _row_details(before))
-            text = (
-                f":ticket: *Ticket issued!* PNR: *{st.get('pnr')}*\nTotal: {charged} {st.get('currency', '')}"
-            )
-            if st.get("ticket_url"):
-                text += f"\nTicket: {st['ticket_url']}"
-            if domestic:
-                text += f"\n:identification_card: {_DOMESTIC_ID_LINE}"
-            if before.get("pay_url"):
-                _post_ticket_in_thread(client, before, employee_dm, text)
-            else:
-                _notify(client, employee_dm, text)
-            return
-        if state in ("failed", "approval_expired", "not_started", "needs_attention", "cancelled"):
-            db.update(
-                row_id, status=state, payment_status="failed" if state == "failed" else "unpaid", details=st
-            )
-            if state != "needs_attention":  # needs_attention may still be charged: leave the debit pending
-                _track_in_ops(row_id, "cancelled" if state == "cancelled" else "failed", reason=state)
-            _notify(client, employee_dm, f":warning: Booking {state}. {st.get('message', '')}")
+        if _record_final_status(client, row_id, employee_dm, st, domestic=domestic):
             return
     db.update(row_id, status="timeout")
+    rechecked = config.TIMEOUT_RECHECK_MINUTES > 0 and config.TIMEOUT_RECHECK_HOURS > 0
     _notify(
         client,
         employee_dm,
-        ":hourglass: Still not ticketed after the waiting time. Check your LetsFG email/account.",
+        ":hourglass: Still not ticketed after the waiting time. "
+        + ("I'll keep checking with LetsFG and message you when it's settled. " if rechecked else "")
+        + "You can also check your LetsFG email/account.",
     )
+
+
+def _record_final_status(client, row_id, employee_dm, st, *, domestic=False) -> bool:
+    """Record and report a final LetsFG status (ticket issued, failed, …).
+    True if `st` was final; False means LetsFG is still working on it."""
+    state = st.get("status")
+    if state == "completed" and not st.get("pnr"):
+        state = "needs_attention"
+        st = {
+            **st,
+            "status": state,
+            "message": "LetsFG reported completed without a PNR — check with LetsFG.",
+        }
+    if state == "completed":
+        charged = st.get("charged_amount")
+        if charged is None:
+            charged = st.get("total")
+        before = db.get(row_id) or {}
+        db.update(
+            row_id,
+            status="completed",
+            pnr=st.get("pnr"),
+            payment_status="paid",
+            charged_amount=charged,
+            details=st,
+        )
+        _mirror_to_ops(row_id, _row_details(before))
+        text = f":ticket: *Ticket issued!* PNR: *{st.get('pnr')}*\nTotal: {charged} {st.get('currency', '')}"
+        if st.get("ticket_url"):
+            text += f"\nTicket: {st['ticket_url']}"
+        if domestic:
+            text += f"\n:identification_card: {_DOMESTIC_ID_LINE}"
+        if before.get("pay_url"):
+            _post_ticket_in_thread(client, before, employee_dm, text)
+        else:
+            _notify(client, employee_dm, text)
+        return True
+    if state in ("failed", "approval_expired", "not_started", "needs_attention", "cancelled"):
+        db.update(
+            row_id, status=state, payment_status="failed" if state == "failed" else "unpaid", details=st
+        )
+        if state != "needs_attention":  # needs_attention may still be charged: leave the debit pending
+            _track_in_ops(row_id, "cancelled" if state == "cancelled" else "failed", reason=state)
+        _notify(client, employee_dm, f":warning: Booking {state}. {st.get('message', '')}")
+        return True
+    return False
+
+
+def recheck_timed_out(base_client) -> int:
+    """One status check for each booking that stopped polling at 'timeout': a ticket
+    LetsFG issued (or a failure it reported) after POLL_MAX_MINUTES is still recorded
+    and reported. Returns how many were settled."""
+    settled = 0
+    agent = agent_factory.get_agent()
+    for row in db.timed_out_bookings(config.TIMEOUT_RECHECK_HOURS):
+        try:
+            st = _call_agent_status(agent, row["booking_ref"], row["id"])
+        except Exception as e:  # noqa: BLE001 — try again on the next sweep
+            log.warning("timeout re-check failed for %s: %s", row["booking_ref"], e)
+            continue
+        if st.get("transient"):
+            continue
+        client = _client_for(base_client, row)
+        employee_dm = _open_dm(client, row["slack_user"])
+        domestic = bool(_row_details(row).get("domestic"))
+        if _record_final_status(client, row["id"], employee_dm, st, domestic=domestic):
+            log.info("timed-out booking %s → %s", row["booking_ref"], st.get("status"))
+            settled += 1
+    return settled
+
+
+def _timeout_rechecker(client, stop: threading.Event, interval: float) -> None:
+    while not stop.wait(interval):
+        try:
+            recheck_timed_out(client)
+        except Exception:  # noqa: BLE001 — keep checking
+            log.exception("timeout re-check sweep failed")
 
 
 # ---------------------------------------------------------------------------
@@ -1300,6 +1406,13 @@ def watch_payment(client, row_id):
             )
             for user in _approvers(row):
                 _dm(client, user, text, _pay_blocks(text, row["pay_url"]))
+        if (
+            not cancelled
+            and config.PAY_ESCALATE_AT > 0
+            and not row.get("pay_escalated_at")
+            and now >= started + (expires - started) * config.PAY_ESCALATE_AT
+        ):
+            _escalate_unpaid_link(client, row, details, expires, now)
         time.sleep(config.POLL_SECONDS)
         try:
             st = _call_agent_status(agent, row["booking_ref"], row_id)
@@ -1340,6 +1453,87 @@ def watch_payment(client, row_id):
         _notify(client, employee_dm, paid)
         watch_booking(client, row_id, employee_dm, row["booking_ref"], domestic=bool(details.get("domestic")))
         return
+
+
+def _escalate_unpaid_link(client, row, details, expires, now):
+    """Still unpaid after the reminder: send the link to the backup approvers
+    (PAYMENT_BACKUP_APPROVER_SLACK_IDS, else the travel admins) and tell the ops
+    channel. Done once per link; the backups then get the link's later updates too."""
+    row_id, employee = row["id"], row.get("slack_user")
+    first = _approvers(row)
+    backups = [
+        u for u in dict.fromkeys(config.PAYMENT_BACKUP_APPROVERS or config.TRAVEL_ADMINS) if u not in first
+    ]
+    db.update(
+        row_id,
+        pay_escalated_at=now.isoformat(),
+        pay_approvers=",".join([*first, *backups]) if backups else row.get("pay_approvers"),
+    )
+    waiting = ", ".join(f"<@{u}>" for u in first)
+    text = (
+        f":rotating_light: *Payment still waiting* for request #{row_id} (<@{employee}>). "
+        f"{waiting} hasn't paid it yet.\n"
+        f"*Flight:* {details.get('summary', '')} · {_amount(details)}\n"
+        f"Link valid until {_local(expires)}. Anyone with this link can pay it; it books once."
+    )
+    reached = [u for u in backups if _dm(client, u, text, _pay_blocks(text, row["pay_url"]))]
+    # The channel hears about it, but the payable link itself only goes to people.
+    who = ", ".join(f"<@{u}>" for u in reached) or "nobody else (no backup approver or travel admin set)"
+    posted = _ops_alert(
+        client,
+        f":rotating_light: Pay link for request #{row_id} (<@{employee}>, {details.get('summary', '')}, "
+        f"{_amount(details)}) is still unpaid; it expires {_local(expires)}. Sent to {who}.",
+    )
+    log.warning(
+        "pay link row=%s still unpaid: escalated to %d backup(s)%s",
+        row_id,
+        len(reached),
+        ", ops channel" if posted else "",
+    )
+
+
+def _ops_alert(client, text) -> bool:
+    """Post to OPS_SLACK_CHANNEL. False if none is set or the post failed."""
+    if not config.OPS_SLACK_CHANNEL:
+        return False
+    try:
+        client.chat_postMessage(channel=config.OPS_SLACK_CHANNEL, text=text)
+        return True
+    except Exception as e:  # noqa: BLE001 — an alert must never break the caller
+        log.warning("ops channel alert failed: %s", type(e).__name__)
+        return False
+
+
+# --- travellers.json missing or broken ------------------------------------------
+
+_travellers_alerted: str | None = None  # the problem last reported (None = fine)
+
+
+def check_travellers_health(client) -> None:
+    """Report a missing/broken travellers.json once (ops channel, else the travel
+    admins), and again when it's fixed. Runs at startup and on every web sweep, so
+    a fix is picked up without a restart."""
+    global _travellers_alerted
+    config.refresh_travellers()
+    problem = config.TRAVELLERS_ERROR
+    if problem == _travellers_alerted:
+        return
+    if problem:
+        log.error("travellers.json problem: %s. Nobody can search until it's fixed.", problem)
+        text = (
+            f":rotating_light: *TravelDesk can't read travellers.json:* {problem}.\n"
+            "The bot is running, but nobody can search or book until the file is fixed. "
+            "It's picked up automatically, no restart needed."
+        )
+    elif _travellers_alerted:
+        log.info("travellers.json readable again (%d travellers)", len(config.TRAVELLERS))
+        text = f":white_check_mark: travellers.json is readable again ({len(config.TRAVELLERS)} travellers)."
+    else:
+        return
+    if not _ops_alert(client, text):
+        for admin in config.TRAVEL_ADMINS:
+            _dm(client, admin, text)
+    _travellers_alerted = problem
 
 
 def _cancelled_pay_link_closed(client, row, st):
@@ -1833,7 +2027,9 @@ def _new_confirmation(client, old_row, employee, employee_dm, picked):
     return row_id
 
 
-def reprice_and_reconfirm(client, row_id, employee, employee_dm, picked, result):
+def reprice_and_reconfirm(client, row_id, employee, employee_dm, picked, result, *, retry=True, stale=False):
+    """Re-search the route and post a new card for the same flight at today's price.
+    `retry` = after the traveller added documents; `stale` = the old card had sat too long."""
     search = _search_same_route(picked)
     if _stopped(row_id):
         return
@@ -1841,7 +2037,7 @@ def reprice_and_reconfirm(client, row_id, employee, employee_dm, picked, result)
         _notify(
             client,
             employee_dm,
-            ":warning: The fare expired and I couldn't re-check the price "
+            f":warning: The fare {'is too old' if stale else 'expired'} and I couldn't re-check the price "
             f"({search.get('message', '')}). Nothing was booked or charged. Send the request again.",
         )
         return
@@ -1875,12 +2071,13 @@ def reprice_and_reconfirm(client, row_id, employee, employee_dm, picked, result)
     cur = match.get("currency") or picked.get("currency") or ""
     if old_price is not None and new_price is not None and abs(float(new_price) - float(old_price)) >= 0.5:
         change = f"The price changed from {old_price} to {new_price} {cur}."
+    elif stale:
+        change = f"The fare was too old to book, so I re-checked it (still {new_price} {cur})."
     else:
         change = f"The fare had expired; I re-checked it (still {new_price} {cur})."
-    notice = (
-        f":arrows_counterclockwise: *Please approve again.* {change} "
-        "Your saved passport details will be sent with the booking."
-    )
+    notice = f":arrows_counterclockwise: *Please approve again.* {change}"
+    if retry:
+        notice += " Your saved passport details will be sent with the booking."
     keep = {
         k: picked[k]
         for k in (
@@ -2379,7 +2576,12 @@ def _book_web_confirmed(client, row):
 def _web_actions_watcher(client, stop: threading.Event, interval: float) -> None:
     """Acts on what the web UI wrote: confirmations (book) and cancellations (tell)."""
     while not stop.wait(interval):
-        for step in (start_web_confirmed, start_web_document_retries, notify_dashboard_cancellations):
+        for step in (
+            start_web_confirmed,
+            start_web_document_retries,
+            notify_dashboard_cancellations,
+            check_travellers_health,
+        ):
             try:
                 step(client)
             except Exception:  # noqa: BLE001 — keep watching
@@ -2402,6 +2604,7 @@ def main() -> None:
         config.AI_PROVIDER,
         config.DRY_RUN,
     )
+    check_travellers_health(app.client)
     traveller_profile.check_travellers_file()
     if not secure_store.is_configured():
         log.warning("TRAVELDESK_DATA_KEY not set: passport details cannot be collected or stored")
@@ -2415,6 +2618,13 @@ def main() -> None:
         daemon=True,
         name="web-actions",
     ).start()
+    if config.TIMEOUT_RECHECK_MINUTES > 0 and config.TIMEOUT_RECHECK_HOURS > 0:
+        threading.Thread(
+            target=_timeout_rechecker,
+            args=(app.client, threading.Event(), config.TIMEOUT_RECHECK_MINUTES * 60),
+            daemon=True,
+            name="timeout-recheck",
+        ).start()
     if config.HEARTBEAT_SECONDS > 0:
         threading.Thread(
             target=_heartbeat,

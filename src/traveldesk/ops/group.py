@@ -304,11 +304,11 @@ def run_search(
 
     fare = to_paise(pick["price"])
     route = "-".join(pick.get("airports") or []) or f"{pick.get('origin')}-{pick.get('destination')}"
-    india = pick.get("domestic") or str(pick.get("origin") or "").upper() in flight_scope.INDIA_AIRPORTS
+    depart_tz = IST if pick.get("domestic") else flight_scope.airport_tz(pick.get("origin"))
     offer = offer_from_pick(
         pick,
         route=route,
-        depart_at=parse_local(pick.get("depart_at"), tz=IST) if india else None,
+        depart_at=parse_local(pick.get("depart_at"), tz=depart_tz) if depart_tz else None,
         fare_paise=fare,
     )
     if offer is None or not offer.search_id:

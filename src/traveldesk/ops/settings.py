@@ -52,6 +52,12 @@ class OpsSettings(BaseSettings):
     slack_bot_token: str = ""
     ops_slack_channel: str = ""  # e.g. #travel-ops or its channel ID (C…)
 
+    # Non-INR bookings are converted at the booking date's ECB rate from this API (ops.fx).
+    fx_api_base: str = "https://api.frankfurter.app"
+    # The ledger catch-up job records completed bookings that couldn't be recorded at the time
+    # (e.g. no FX rate yet), looking back this many days.
+    ledger_catchup_days: int = 30
+
     # Phase 2 — watchdog
     watchdog_interval_hours: float = 3.0
     fare_drop_threshold_paise: int = 50_000  # ₹500

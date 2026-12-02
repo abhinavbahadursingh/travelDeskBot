@@ -261,6 +261,7 @@ def test_http_search_then_send(http):
     assert set(people[0]) == {
         "id",
         "name",
+        "username",
         "ready",
         "problems",
         "passport_on_file",

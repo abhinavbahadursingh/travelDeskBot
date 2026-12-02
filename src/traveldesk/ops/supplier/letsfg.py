@@ -5,8 +5,9 @@ What LetsFG's REST API has: search, book, get_booking. So:
 - hold / cancel = SupplierUnsupported (see TODO(TBO) in tbo.py).
 
 LetsFG returns airport-local times with no offset. Times at Indian airports are
-read as IST; times at other airports are left as None (no airport-tz table yet)
-rather than stored wrong.
+read as IST; other airports use their time zone from the airportsdata table
+(flight_scope.airport_tz). An airport not in it is left as None rather than
+stored wrong.
 """
 
 from __future__ import annotations
@@ -58,7 +59,8 @@ def _segment_time(seg: dict, key: str, side: str) -> datetime | None:
         return as_utc(naive)
     if _scope().airport_country(seg, side) == "IN":
         return as_utc(naive, naive_tz=IST)
-    return None  # foreign airport, offset unknown
+    tz = _scope().airport_tz(seg.get(side))
+    return as_utc(naive, naive_tz=tz) if tz else None  # unknown airport: offset unknown
 
 
 def offer_from_raw(raw: dict, search_id: str | None) -> Offer | None:

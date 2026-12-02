@@ -30,6 +30,8 @@ os.environ.setdefault("CLAUDE_HAIKU_MODEL", "claude-haiku-5-5")
 os.environ.setdefault("CLAUDE_SONNET_MODEL", "claude-sonnet-5-5")
 os.environ.setdefault("LETSFG_API_KEY", "letsfg-test")
 os.environ.setdefault("DRY_RUN", "true")
+# The /book API's traveller sign-in is tested on its own (test_web_login.py).
+os.environ["WEB_LOGIN_REQUIRED"] = "false"
 os.environ.setdefault("DATABASE_PATH", str(_TMP / "traveldesk.db"))
 # Throwaway key so tests never touch the real encrypted store.
 os.environ["TRAVELDESK_DATA_KEY"] = "pR0m9Hn8m5d1G3Wv9h0V4Zr1C3x2s7QnJ6bK8yT5uE0="
@@ -46,3 +48,15 @@ os.environ["TRAVELDESK_DATA_KEY"] = "pR0m9Hn8m5d1G3Wv9h0V4Zr1C3x2s7QnJ6bK8yT5uE0
         }
     )
 )
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _no_slack_name_lookups(monkeypatch):
+    """The web sign-in looks up Slack names: never call Slack from a test."""
+    from traveldesk.web import user_auth
+
+    monkeypatch.setattr(user_auth, "_fetch_slack_names", lambda user: ())
+    user_auth._names.clear()

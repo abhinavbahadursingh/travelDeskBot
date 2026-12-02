@@ -118,6 +118,19 @@ python -m traveldesk.web.admin_auth admin
 Edits to `travellers.json` made in the panel are picked up by the bot without
 a restart.
 
+**Signing in on /book.** The /book page acts as one signed-in traveller. When
+the page opens, and whenever you switch traveller in the picker, it asks for
+that person's name and password. The name is filled in from their Slack
+profile; their travellers.json name or Slack member ID work too. Everyone's
+password is **0000** until it's changed:
+
+```bash
+python -m traveldesk.web.user_auth U0123ABCD   # Slack member ID
+```
+
+Sessions last 12 hours and end when the web service restarts.
+`WEB_LOGIN_REQUIRED=false` turns the sign-in off.
+
 **Logs and data**
 ```bash
 tail -f bot.log
@@ -160,10 +173,13 @@ launchctl kickstart -k gui/$(id -u)/com.traveldesk.bot   # restart after a .env 
    form (or on the web page) and stored encrypted. No passport → other flights
    within ± `ALT_WINDOW_HOURS`, or a hand-off to the travel admins.
 6. Python books through LetsFG with an idempotency key. A changed or expired
-   fare is re-checked and re-approved. A declined card → pay link.
+   fare is re-checked and re-approved, and so is a Confirm on a card older than
+   `CONFIRM_CARD_MINUTES`. A declined card → pay link.
 7. Status is polled every `POLL_SECONDS` for up to `POLL_MAX_MINUTES`. **The
    bot never says a ticket is issued until LetsFG returns a PNR.** A
-   web-only booking reports on the web page instead of Slack.
+   web-only booking reports on the web page instead of Slack. Still not
+   ticketed by then → `timeout`, re-checked every `TIMEOUT_RECHECK_MINUTES` for
+   `TIMEOUT_RECHECK_HOURS`, so a late ticket is still recorded.
 8. On restart, in-flight bookings are picked up again
    (`_resume_unfinished_bookings`).
 
@@ -197,8 +213,12 @@ launchctl kickstart -k gui/$(id -u)/com.traveldesk.bot   # restart after a .env 
 | `TRAVEL_ADMIN_SLACK_IDS` | no | — | Hand-offs; only admins can book for others |
 | `PAYMENT_APPROVER_SLACK_IDS` | no | traveller | Who gets pay links |
 | `PAY_LINK_TIMEOUT_MINUTES` | no | `60` | |
+| `PAYMENT_BACKUP_APPROVER_SLACK_IDS` | no | travel admins | Get an unpaid link at `PAY_ESCALATE_AT` |
+| `PAY_ESCALATE_AT` | no | `0.8` | Share of the link's lifetime; `0` = off |
 | `ALT_WINDOW_HOURS` | no | `3` | No-passport alternatives |
 | `POLL_SECONDS` / `POLL_MAX_MINUTES` | no | `45` / `30` | |
+| `TIMEOUT_RECHECK_MINUTES` / `TIMEOUT_RECHECK_HOURS` | no | `15` / `72` | Re-check `timeout` bookings; `0` = off |
+| `CONFIRM_CARD_MINUTES` | no | `20` | Older cards re-price on Confirm; `0` = off |
 | `HEARTBEAT_SECONDS` | no | `300` | `0` = off |
 | `SEARCH_WORKERS` | no | `16` | web searches that run at once; more wait in a queue |
 | `DATABASE_PATH` | no | `traveldesk.db` | Relative to the project root |
@@ -241,8 +261,11 @@ them, are not changed. Alembic only sees `ops_*` tables (its version table is
 - Money is integer paise (`fare_paise`, `amount_paise`). Ledger amounts are positive; `type`
   (`debit | refund | fee | credit_note`) gives the direction.
 - Times are stored in UTC (timezone-aware) and shown in Asia/Kolkata. LetsFG gives airport-local
-  times with no offset: Indian airports are read as IST; other airports are left empty for now
-  instead of being stored wrong.
+  times with no offset: each is read in its airport's time zone (`airportsdata`); an airport
+  not in that table is left empty instead of being stored wrong.
+- Non-INR bookings are recorded in INR at the booking date's ECB rate (`FX_API_BASE`,
+  Frankfurter), with the original currency, amount and rate kept on the booking. If no rate
+  can be fetched, the `ledger_catchup` job (every 30 min) records it later.
 - Every booking is written as requests → bookings → ledger debit in **one transaction**, and
   every write is idempotent (unique supplier ref, ledger idempotency key, event dedupe key).
 - **The debit is written when the supplier accepts the booking, not when the ticket arrives.**
@@ -301,6 +324,7 @@ python -m traveldesk.ops.scheduler                 # run forever (first watchdog
 python -m traveldesk.ops.scheduler --once watchdog # one pass, then exit
 python -m traveldesk.ops.scheduler --once digest   # post today's digest now (once per IST day)
 python -m traveldesk.ops.scheduler --once group_poll  # check pending group tickets now
+python -m traveldesk.ops.scheduler --once ledger_catchup  # record completed bookings the ledger missed
 ```
 
 Keep it running with launchd, like the bot (logs to `ops.log`):

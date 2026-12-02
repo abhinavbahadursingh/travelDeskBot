@@ -310,3 +310,15 @@ def test_invoice_cli_rejects_bad_gstin(ops_session):
     bid = ticket(ops_session)
     with pytest.raises(SystemExit, match="not valid"):
         main(["attach", str(bid), "--invoice-no", "X", "--gstin", "27AAPFU0939F1ZX"])
+
+
+def test_non_inr_booking_shows_its_original_amount(ops_session):
+    from decimal import Decimal
+
+    bid = ticket(ops_session, fare=1_049_800)
+    with ops_session() as s:
+        b = s.get(Booking, bid)
+        b.original_currency, b.original_amount, b.fx_rate = "EUR", Decimal("116"), Decimal("90.5")
+    found = find_leaks(NOW, cfg())  # no invoice yet, so it's listed
+    line = next(i.summary for items in found.values() for i in items if i.booking_id == bid)
+    assert "₹10,498 (EUR 116.00)" in line

@@ -1,5 +1,6 @@
 """Phase 2: fare-drop and schedule-drift watchdog."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -312,10 +313,17 @@ def test_scheduler_job_settings():
 
     sched = build_scheduler(cfg(watchdog_interval_hours=3, digest_time_ist="19:00"))
     jobs = {j.id: j for j in sched.get_jobs()}
-    assert set(jobs) == {"watchdog", "digest", "group_poll"}
+    assert set(jobs) == {"watchdog", "digest", "group_poll", "ledger_catchup"}
     assert jobs["watchdog"].trigger.interval == timedelta(hours=3)
     assert str(jobs["digest"].trigger.timezone) == "Asia/Kolkata"
     assert {f.name: str(f) for f in jobs["digest"].trigger.fields}["hour"] == "19"
     assert {f.name: str(f) for f in jobs["digest"].trigger.fields}["minute"] == "0"
     for j in jobs.values():
         assert (j.max_instances, j.coalesce) == (1, True)
+
+
+def test_requote_in_another_currency_is_not_a_fare_drop(ops_session):
+    bid, offer = make_booking(ops_session, refundable=True)
+    usd = PriceQuote(True, 12_000, offer.depart_at, offer.arrive_at, replace(offer, raw={"currency": "USD"}))
+    rep = run_watchdog(FakeSupplier(quotes={offer.offer_id: usd}), FakeNotifier(), now=NOW, settings=cfg())
+    assert rep.alerts == [] and booking(ops_session, bid).fare_paise == 1_000_000

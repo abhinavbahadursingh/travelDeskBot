@@ -86,7 +86,10 @@ def _who(b: Booking) -> str:
 
 def _line(b: Booking, problem: str) -> str:
     when = fmt_ist(b.depart_at, "%d %b") if b.depart_at else "date ?"
-    return f"{b.route} {when} · PNR {b.pnr or '—'} · {_who(b)} · {format_inr(b.fare_paise)} — {problem}"
+    fare = format_inr(b.fare_paise)
+    if b.original_currency:
+        fare += f" ({b.original_currency} {b.original_amount:,.2f})"
+    return f"{b.route} {when} · PNR {b.pnr or '—'} · {_who(b)} · {fare} — {problem}"
 
 
 def _gst_problems(b: Booking, cfg: OpsSettings) -> list[str]:

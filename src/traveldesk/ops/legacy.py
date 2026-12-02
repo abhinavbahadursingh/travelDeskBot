@@ -13,11 +13,12 @@ import argparse
 import json
 import logging
 import sqlite3
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from traveldesk.booking import flight_scope
 from traveldesk.ops import db as ops_db
+from traveldesk.ops import fx
 from traveldesk.ops.models import Booking, BookingStatus
 from traveldesk.ops.records import (
     booking_by_ref,
@@ -28,7 +29,7 @@ from traveldesk.ops.records import (
 )
 from traveldesk.ops.supplier.base import BookingResult
 from traveldesk.ops.supplier.letsfg import offer_from_pick
-from traveldesk.ops.units import IST, parse_local, to_paise
+from traveldesk.ops.units import IST, parse_local, to_paise, utcnow
 
 log = logging.getLogger("traveldesk.ops.legacy")
 
@@ -77,6 +78,20 @@ def _parse_date(value: Any) -> date | None:
         return None
 
 
+def _booking_day(row: dict) -> date:
+    """The booking's date in IST (its FX rate day): when the request was made."""
+    created = _legacy_created_at(row.get("created_at"))
+    return (created or utcnow()).astimezone(IST).date()
+
+
+def _to_paise(row: dict, amount: Any, currency: str) -> tuple[int, fx.Conversion | None]:
+    """INR paise for the ledger (+ the conversion when it wasn't INR). Raises fx.FxUnavailable."""
+    if currency == "INR":
+        return to_paise(amount), None
+    conv = fx.to_inr(amount, currency, _booking_day(row))
+    return conv.paise, conv
+
+
 def mirror_legacy_row(row: dict, profile: dict | None = None, *, pick: dict | None = None) -> int | None:
     """Mirror one legacy `bookings` row. Returns the ops booking id, or None when not mirrorable yet.
 
@@ -93,30 +108,41 @@ def mirror_legacy_row(row: dict, profile: dict | None = None, *, pick: dict | No
     d = {**status_details, **(pick or {})}
     if "charged_amount" in status_details:
         d["charged_amount"] = status_details["charged_amount"]
-    currency = (d.get("currency") or row.get("currency") or "INR").upper()
-    if currency != "INR":
-        log.warning("legacy booking %s is in %s, not INR; not mirrored", row.get("id"), currency)
-        return None
     amount = row.get("charged_amount")
     if amount in (None, ""):
-        amount = d.get("charged_amount") or row.get("price") or d.get("price")
+        amount = d.get("charged_amount")
+    if amount not in (None, ""):
+        # What LetsFG charged is in the status answer's currency (a pay link can charge
+        # in another currency than the fare was shown in).
+        currency = status_details.get("currency") or d.get("currency") or row.get("currency")
+    else:
+        amount = row.get("price") or d.get("price")
+        currency = (pick or {}).get("currency") or row.get("currency") or d.get("currency")
     if amount in (None, ""):
         log.warning("legacy booking %s has no amount; not mirrored", row.get("id"))
+        return None
+    currency = str(currency or "INR").upper()
+    try:
+        fare, conv = _to_paise(row, amount, currency)
+    except fx.FxUnavailable as e:
+        log.warning("legacy booking %s not mirrored yet (the catch-up job retries): %s", row.get("id"), e)
         return None
 
     result = BookingResult(
         state="ticketed",
         supplier_ref=str(row["booking_ref"]),
         pnr=str(row["pnr"]),
-        fare_paise=to_paise(amount),
+        fare_paise=fare,
     )
-    return _write(row, profile, d, result)
+    return _write(row, profile, d, result, conv)
 
 
-def _write(row: dict, profile: dict | None, d: dict, result: BookingResult) -> int:
+def _write(
+    row: dict, profile: dict | None, d: dict, result: BookingResult, conv: fx.Conversion | None = None
+) -> int:
     """request → traveller → booking (+ debit as its state requires), in one transaction."""
-    origin = str(d.get("origin") or "").upper()
-    depart_tz = IST if (d.get("domestic") or origin in flight_scope.INDIA_AIRPORTS) else None
+    origin = str(d.get("origin") or (d.get("airports") or [""])[0] or "").upper()
+    depart_tz = IST if d.get("domestic") else flight_scope.airport_tz(origin)
     route = (
         "-".join(d.get("airports") or []) or "-".join(x for x in (origin, d.get("destination")) if x) or "?"
     )
@@ -157,6 +183,11 @@ def _write(row: dict, profile: dict | None, d: dict, result: BookingResult) -> i
             route=route,
             depart_at=depart_at,
         )
+        # Booked in INR → no conversion (and none left over from an earlier non-INR quote).
+        b.original_currency = conv.currency if conv else None
+        b.original_amount = conv.amount if conv else None
+        b.fx_rate = conv.rate if conv else None
+        b.fx_rate_date = conv.rate_date if conv else None
         return b.id
 
 
@@ -192,22 +223,26 @@ def track_legacy_row(
     if state not in ("pending", "awaiting_payment"):
         raise ValueError(f"unknown state {state!r}")
     d = {**_details(row), **(pick or {})}
-    if (d.get("currency") or row.get("currency") or "INR").upper() != "INR":
-        return None
     amount = row.get("price") or d.get("price")
     if amount in (None, ""):
         log.warning("legacy booking %s has no price; not tracked", row.get("id"))
         return None
+    currency = str((pick or {}).get("currency") or row.get("currency") or d.get("currency") or "INR").upper()
+    try:
+        fare, conv = _to_paise(row, amount, currency)
+    except fx.FxUnavailable as e:
+        log.warning("legacy booking %s not tracked (recorded at the ticket instead): %s", row.get("id"), e)
+        return None
     result = BookingResult(
         state=state,
         supplier_ref=str(ref),
-        fare_paise=to_paise(amount),
+        fare_paise=fare,
         pay_url=(row.get("pay_url") or d.get("pay_url") or d.get("approve_url"))
         if state == "awaiting_payment"
         else None,
         pay_expires_at=_parse_utc(row.get("pay_expires_at")) if state == "awaiting_payment" else None,
     )
-    return _write(row, profile, d, result)
+    return _write(row, profile, d, result, conv)
 
 
 def track_legacy_id(row_id: int, state: str, *, pick: dict | None = None, reason: str = "") -> int | None:
@@ -234,6 +269,39 @@ def mirror_legacy_id(row_id: int, *, pick: dict | None = None) -> int | None:
         return None
     profile = traveller_profile.load(row["slack_user"]) if row.get("slack_user") else None
     return mirror_legacy_row(row, profile, pick=pick)
+
+
+def catch_up(sqlite_path: str, days: int = 30) -> int:
+    """Record completed bot bookings from the last `days` that aren't in the ledger yet
+    (e.g. no FX rate when the ticket came). Returns how many were recorded."""
+    since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    conn = sqlite3.connect(sqlite_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM bookings WHERE status = 'completed' AND pnr IS NOT NULL "
+                "AND booking_ref IS NOT NULL AND created_at >= ? ORDER BY id",
+                (since,),
+            )
+        ]
+    except sqlite3.OperationalError:  # no bot table in this database
+        rows = []
+    finally:
+        conn.close()
+    with ops_db.session_scope() as s:
+        todo = [r for r in rows if booking_by_ref(s, "letsfg", str(r["booking_ref"])) is None]
+    done = 0
+    for r in todo:
+        try:
+            if mirror_legacy_id(int(r["id"])) is not None:
+                done += 1
+        except Exception:  # noqa: BLE001 — one row must not stop the rest
+            log.exception("ledger catch-up failed for booking %s", r["id"])
+    if done:
+        log.info("ledger catch-up recorded %d booking(s)", done)
+    return done
 
 
 def backfill(sqlite_path: str) -> tuple[int, int]:

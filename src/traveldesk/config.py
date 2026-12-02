@@ -65,11 +65,25 @@ TRAVEL_ADMINS = [u.strip() for u in _opt("TRAVEL_ADMIN_SLACK_IDS").split(",") if
 PAYMENT_APPROVERS = [u.strip() for u in _opt("PAYMENT_APPROVER_SLACK_IDS").split(",") if u.strip()]
 # How long a pay link is followed when LetsFG gives no valid_until.
 PAY_LINK_TIMEOUT_MINUTES = int(_opt("PAY_LINK_TIMEOUT_MINUTES", "60"))
+# Still unpaid at this share of the link's lifetime (after the reminder at half):
+# the link also goes to these Slack IDs (empty = TRAVEL_ADMIN_SLACK_IDS) and the
+# ops channel. 0 = off.
+PAYMENT_BACKUP_APPROVERS = [
+    u.strip() for u in _opt("PAYMENT_BACKUP_APPROVER_SLACK_IDS").split(",") if u.strip()
+]
+PAY_ESCALATE_AT = float(_opt("PAY_ESCALATE_AT", "0.8"))
 # "I don't have a passport": alternatives departing within ± this many hours.
 ALT_WINDOW_HOURS = float(_opt("ALT_WINDOW_HOURS", "3"))
 
 POLL_SECONDS = int(_opt("POLL_SECONDS", "45"))
 POLL_MAX_MINUTES = int(_opt("POLL_MAX_MINUTES", "30"))
+# A booking still not ticketed after POLL_MAX_MINUTES ('timeout') is re-checked
+# every TIMEOUT_RECHECK_MINUTES for TIMEOUT_RECHECK_HOURS after the request (0 = off).
+TIMEOUT_RECHECK_MINUTES = float(_opt("TIMEOUT_RECHECK_MINUTES", "15"))
+TIMEOUT_RECHECK_HOURS = float(_opt("TIMEOUT_RECHECK_HOURS", "72"))
+# A confirmation card older than this re-prices the fare on Confirm instead of
+# booking it (0 = cards never go stale).
+CONFIRM_CARD_MINUTES = float(_opt("CONFIRM_CARD_MINUTES", "20"))
 # Health signal: one "heartbeat" log line this often (0 = off).
 HEARTBEAT_SECONDS = int(_opt("HEARTBEAT_SECONDS", "300"))
 # Web /book searches that can run at once (each mostly waits on LetsFG); more queue.
@@ -78,34 +92,61 @@ SEARCH_WORKERS = max(1, int(_opt("SEARCH_WORKERS", "16")))
 # A relative DATABASE_PATH is relative to the project root.
 DATABASE_PATH = str(BASE / _opt("DATABASE_PATH", "traveldesk.db"))
 
+# Channel for ops alerts (same setting as the ops layer), e.g. #travel-ops or C…
+OPS_SLACK_CHANNEL = _opt("OPS_SLACK_CHANNEL")
+
 _travellers_file = BASE / "travellers.json"
-if not _travellers_file.exists():
-    raise SystemExit("Create travellers.json (copy travellers.example.json)")
 
 
 def _read_travellers() -> dict:
-    return {k: v for k, v in json.loads(_travellers_file.read_text()).items() if not k.startswith("_")}
+    data = json.loads(_travellers_file.read_text())
+    if not isinstance(data, dict):
+        raise ValueError("the top level must be a JSON object keyed by Slack ID")
+    return {k: v for k, v in data.items() if not k.startswith("_")}
 
 
-TRAVELLERS: dict = _read_travellers()
-_travellers_mtime = _travellers_file.stat().st_mtime_ns
+def _travellers_problem(e: Exception) -> str:
+    if isinstance(e, FileNotFoundError):
+        return f"{_travellers_file} is missing (copy travellers.example.json)"
+    if isinstance(e, json.JSONDecodeError):
+        return f"{_travellers_file} is not valid JSON (line {e.lineno}, column {e.colno}: {e.msg})"
+    return f"{_travellers_file} can't be read: {e}"
+
+
+# A missing or broken travellers.json must not stop the process (launchd would
+# restart it in a loop): start with nobody listed, keep the reason in
+# TRAVELLERS_ERROR, and pick the file up as soon as it's fixed (refresh_travellers).
+TRAVELLERS_ERROR: str | None = None
+try:
+    TRAVELLERS: dict = _read_travellers()
+    _travellers_mtime: int | None = _travellers_file.stat().st_mtime_ns
+except (OSError, ValueError) as _e:
+    TRAVELLERS = {}
+    _travellers_mtime = None
+    TRAVELLERS_ERROR = _travellers_problem(_e)
 
 
 def refresh_travellers() -> dict:
     """Re-read travellers.json when it changed on disk (e.g. edited in the admin
     panel), updating TRAVELLERS in place so every process sees the edit without a
-    restart. A file that fails to parse keeps the last good copy."""
-    global _travellers_mtime
+    restart. A file that fails to parse keeps the last good copy (none, if it was
+    already broken at startup); TRAVELLERS_ERROR says why until it's fixed."""
+    global _travellers_mtime, TRAVELLERS_ERROR
     try:
         mtime = _travellers_file.stat().st_mtime_ns
-    except OSError:
+    except OSError as e:
+        if TRAVELLERS_ERROR:
+            TRAVELLERS_ERROR = _travellers_problem(e)
         return TRAVELLERS
     if mtime != _travellers_mtime:
         try:
             data = _read_travellers()
-        except (OSError, ValueError):
+        except (OSError, ValueError) as e:
+            if TRAVELLERS_ERROR:  # still broken: report the latest problem
+                TRAVELLERS_ERROR = _travellers_problem(e)
             return TRAVELLERS
         TRAVELLERS.clear()
         TRAVELLERS.update(data)
         _travellers_mtime = mtime
+        TRAVELLERS_ERROR = None
     return TRAVELLERS

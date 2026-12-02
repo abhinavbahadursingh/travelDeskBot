@@ -78,15 +78,59 @@ def test_not_mirrored_until_completed_with_pnr(ops_session):
         assert s.scalar(select(func.count()).select_from(Request)) == 0
 
 
-def test_non_inr_is_skipped(ops_session):
-    assert mirror_legacy_row(_row(currency="EUR"), pick={**PICK, "currency": "EUR"}) is None
+def test_non_inr_is_converted_at_the_booking_date_rate(ops_session, fx_api):
+    fx_api["rate"] = 90.5
+    status = {**STATUS, "charged_amount": 116.0, "currency": "EUR"}
+    row = _row(currency="EUR", charged_amount=116.0, details=json.dumps(status))
+    bid = mirror_legacy_row(row, pick={**PICK, "price": 115.0, "currency": "EUR"})
+    with ops_session() as s:
+        b = s.get(Booking, bid)
+        assert b.fare_paise == 1_049_800  # 116 × 90.5 = ₹10,498
+        assert (b.original_currency, float(b.original_amount), float(b.fx_rate)) == ("EUR", 116.0, 90.5)
+        assert str(b.fx_rate_date) == "2026-11-20"
+        assert [e.amount_paise for e in s.scalars(select(LedgerEntry))] == [1_049_800]
+    # The request date in IST is the rate day asked for.
+    assert fx_api["calls"] == [("2026-11-20", "EUR")]
 
 
-def test_international_foreign_departure_time_left_unknown(ops_session):
+def test_charged_currency_wins_over_the_shown_fare_currency(ops_session, fx_api):
+    """A pay link charged in USD for a fare shown in INR: the ledger converts what was charged."""
+    fx_api["rate"] = 84.0
+    status = {**STATUS, "charged_amount": 125.0, "currency": "USD"}
+    bid = mirror_legacy_row(_row(charged_amount=125.0, details=json.dumps(status)), pick=PICK)
+    with ops_session() as s:
+        b = s.get(Booking, bid)
+        assert b.fare_paise == 1_050_000 and b.original_currency == "USD"
+
+
+def test_inr_booking_needs_no_rate(ops_session, fx_api):
+    bid = mirror_legacy_row(_row(), pick=PICK)
+    with ops_session() as s:
+        assert s.get(Booking, bid).original_currency is None
+    assert fx_api["calls"] == []
+
+
+def test_no_rate_yet_leaves_it_for_the_catch_up(ops_session, fx_api):
+    fx_api["fail"] = True
+    status = {**STATUS, "charged_amount": 116.0, "currency": "EUR"}
+    row = _row(currency="EUR", charged_amount=116.0, details=json.dumps(status))
+    assert mirror_legacy_row(row, pick={**PICK, "currency": "EUR"}) is None
+    with ops_session() as s:
+        assert s.scalar(select(func.count()).select_from(Booking)) == 0
+
+
+def test_foreign_departure_time_uses_the_airport_time_zone(ops_session):
     pick = {**PICK, "origin": "DXB", "destination": "DEL", "airports": ["DXB", "DEL"], "domestic": False}
     bid = mirror_legacy_row(_row(), pick=pick)
     with ops_session() as s:
-        assert s.get(Booking, bid).depart_at is None  # no DXB offset known; not stored wrong
+        assert s.get(Booking, bid).depart_at == datetime(2026, 11, 22, 2, 5, tzinfo=UTC)  # 06:05 Dubai
+
+
+def test_unknown_airport_departure_time_left_unknown(ops_session):
+    pick = {**PICK, "origin": "ZZQ", "destination": "DEL", "airports": ["ZZQ", "DEL"], "domestic": False}
+    bid = mirror_legacy_row(_row(), pick=pick)
+    with ops_session() as s:
+        assert s.get(Booking, bid).depart_at is None  # not in the table; not stored wrong
 
 
 def test_bot_hook_never_raises(monkeypatch, caplog):

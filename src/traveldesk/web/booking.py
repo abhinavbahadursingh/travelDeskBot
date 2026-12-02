@@ -20,7 +20,7 @@ from traveldesk import config
 from traveldesk.booking import ticket_policy, traveller_profile
 from traveldesk.storage import db
 from traveldesk.web import offers as offer_logic
-from traveldesk.web import passenger, slack_out
+from traveldesk.web import passenger, slack_out, user_auth
 from traveldesk.web.errors import BookingError
 from traveldesk.web.searches import Search
 
@@ -53,6 +53,8 @@ def travellers() -> list[dict]:
             {
                 "id": user,
                 "name": _name(base, user),
+                # what the sign-in box is filled with: their Slack name (web/user_auth.py)
+                "username": user_auth.username(user, base),
                 "ready": check.ok,
                 "problems": check.summary(),
                 # yes/no only: the passport number never leaves the server
@@ -286,13 +288,13 @@ _STAGE_TEXT = {
     "needs_attention": "This booking needs the travel admin. Nothing was booked or charged unless LetsFG says so.",
     "payment_blocked": "Payment was blocked after repeated declines. Nothing was charged.",
     "expired": "The payment link expired. Nothing was booked or charged.",
-    "timeout": "Still not ticketed. Check the LetsFG account or ask the travel admin.",
+    "timeout": "Still not ticketed. Still checking with LetsFG; this page updates when it's settled.",
     "cancelled": "Cancelled.",
 }
 # Stages after which nothing more will happen to the booking.
 _FINAL = {
     "picked", "completed", "needs_attention", "payment_blocked", "expired",
-    "timeout", "cancelled", "failed", "no_match", "need_info", "setup_required",
+    "cancelled", "failed", "no_match", "need_info", "setup_required",
     "approval_expired", "not_started",
 }  # fmt: skip
 
@@ -350,6 +352,13 @@ def confirm_on_web(row_id: int, user: str, details: dict | None = None, slack_cl
         raise BookingError(403, "Only the traveller can confirm this booking.")
     if row["status"] != "awaiting_confirm":
         raise BookingError(409, f"It's {row['status'].replace('_', ' ')} now, so it can't be confirmed here.")
+    age = db.quote_age_minutes(row)
+    if config.CONFIRM_CARD_MINUTES > 0 and age is not None and age > config.CONFIRM_CARD_MINUTES:
+        raise BookingError(
+            409,
+            f"This fare was quoted over {config.CONFIRM_CARD_MINUTES:g} minutes ago and may have changed. "
+            "Press Confirm on the Slack card to re-check the price, or search again.",
+        )
     saved = _ready_to_book(user, require_traveller(user), json.loads(row["details"] or "{}"), details)
     if not db.confirm_from_web(row_id, user):
         raise BookingError(409, "It changed meanwhile. Refresh and try again.")

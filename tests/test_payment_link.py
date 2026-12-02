@@ -485,3 +485,84 @@ def test_pay_now_click_is_acknowledged():
     ack = MagicMock()
     bot_app.on_pay_now(ack)
     ack.assert_called_once_with()
+
+
+# --- still unpaid after the reminder: second approver + ops channel ---------------------
+
+BACKUP = "UPAYBACKUP"
+
+
+def _run_to_expiry(client, statuses, clock, rid):
+    def later():
+        clock["t"] = NOW + timedelta(minutes=11)
+        return {"status": "awaiting_payment"}
+
+    statuses.answers[:] = [later]
+    bot_app.watch_payment(client, rid)
+
+
+@pytest.fixture
+def escalation(monkeypatch):
+    monkeypatch.setattr(config, "PAY_ESCALATE_AT", 0.8)
+    monkeypatch.setattr(config, "PAYMENT_BACKUP_APPROVERS", [BACKUP])
+    monkeypatch.setattr(config, "OPS_SLACK_CHANNEL", "#travel-ops")
+
+
+def late_row(**fields):
+    return pay_row(
+        started=NOW - timedelta(minutes=50),
+        expires=NOW + timedelta(minutes=10),
+        pay_reminded_at=(NOW - timedelta(minutes=20)).isoformat(),
+        **fields,
+    )
+
+
+def test_unpaid_link_goes_to_the_backup_approver_and_ops(client, approver, statuses, clock, escalation):
+    rid = late_row()
+    _run_to_expiry(client, statuses, clock, rid)
+    backup = posts(client, f"D-{BACKUP}")
+    assert backup and "Payment still waiting" in backup[0]["text"]
+    assert buttons(backup[0])  # the backup gets the payable link
+    ops = texts(client, "#travel-ops")
+    assert len(ops) == 1 and "still unpaid" in ops[0] and f"<@{BACKUP}>" in ops[0]
+    assert PAY_URL not in json.dumps(posts(client, "#travel-ops"))  # the link stays out of the channel
+    r = db.get(rid)
+    assert r["pay_escalated_at"] and r["pay_approvers"].split(",") == [APPROVER, BACKUP]
+    # The link expiring is now told to the backup too.
+    assert any("expired" in t.lower() for t in texts(client, f"D-{BACKUP}")[1:])
+
+
+def test_escalation_happens_once_even_after_a_restart(client, approver, statuses, clock, escalation):
+    rid = late_row(pay_escalated_at=(NOW - timedelta(minutes=1)).isoformat())
+    _run_to_expiry(client, statuses, clock, rid)
+    assert not [t for t in texts(client, f"D-{BACKUP}") if "Payment still waiting" in t]
+    assert texts(client, "#travel-ops") == []
+
+
+def test_escalation_falls_back_to_travel_admins(client, approver, statuses, clock, escalation, monkeypatch):
+    monkeypatch.setattr(config, "PAYMENT_BACKUP_APPROVERS", [])
+    monkeypatch.setattr(config, "TRAVEL_ADMINS", ["UADMIN2", APPROVER])
+    rid = late_row()
+    _run_to_expiry(client, statuses, clock, rid)
+    assert any("Payment still waiting" in t for t in texts(client, "D-UADMIN2"))
+    # The first approver isn't sent the same link a second time as a "backup".
+    assert not [t for t in texts(client, f"D-{APPROVER}") if "Payment still waiting" in t]
+
+
+def test_no_escalation_before_its_time(client, approver, statuses, clock, escalation):
+    rid = pay_row(started=NOW - timedelta(minutes=35), expires=NOW + timedelta(minutes=25))
+
+    def expire():
+        clock["t"] = NOW + timedelta(minutes=26)
+        return {"status": "awaiting_payment"}
+
+    statuses.answers[:] = [expire]
+    bot_app.watch_payment(client, rid)
+    assert not db.get(rid)["pay_escalated_at"] and texts(client, f"D-{BACKUP}") == []
+
+
+def test_escalation_can_be_turned_off(client, approver, statuses, clock, escalation, monkeypatch):
+    monkeypatch.setattr(config, "PAY_ESCALATE_AT", 0)
+    rid = late_row()
+    _run_to_expiry(client, statuses, clock, rid)
+    assert texts(client, f"D-{BACKUP}") == [] and texts(client, "#travel-ops") == []

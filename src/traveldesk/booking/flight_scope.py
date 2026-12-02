@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import date, datetime
+from functools import cache
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Indian airports with scheduled commercial service. Missing codes only make a
 # trip look international (passport asked), never the other way round.
@@ -28,6 +30,34 @@ BBI IXR PAT GAY DBR IXB DGH RDP GAU IXA IMF AJL DMU IXS JRH DIB TEZ IXI HGI PYG 
 IXZ AGX VGA VTZ RJA TIR CDP KJB HBX IXG MYQ GBI VDY RQY PUT
 """.split()
 )
+
+_IST = ZoneInfo("Asia/Kolkata")
+
+
+@cache
+def _airport_zones() -> dict[str, str]:
+    """IATA code → IANA time zone, from the airportsdata package (~8k airports)."""
+    import airportsdata
+
+    return {code: a["tz"] for code, a in airportsdata.load("IATA").items() if a.get("tz")}
+
+
+@cache
+def airport_tz(code: str | None) -> ZoneInfo | None:
+    """The airport's time zone (LetsFG gives local times without an offset), or None if unknown."""
+    code = str(code or "").strip().upper()
+    if not code:
+        return None
+    if code in INDIA_AIRPORTS:
+        return _IST
+    name = _airport_zones().get(code)
+    if not name:
+        return None
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+
 
 _COUNTRY_KEYS = {
     "origin": ("origin_country", "origin_country_code", "departure_country"),
