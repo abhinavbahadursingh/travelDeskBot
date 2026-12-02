@@ -111,6 +111,19 @@ def rank(offers: list[dict]) -> list[tuple[tuple[str, str], dict]]:
     return picks
 
 
+def top_offers(offers: list[dict], n: int = 5) -> list[tuple[tuple[str, str], dict]]:
+    """The ranked picks, then the next cheapest, up to n: what Slack shows while Claude picks."""
+    picks = rank(offers)
+    used = {id(o) for _, o in picks}
+    for o in sorted((o for o in offers if price(o) is not None), key=lambda o: (price(o), str(o.get("id")))):
+        if len(picks) >= n:
+            break
+        if id(o) not in used:
+            picks.append((NEXT_CHEAPEST, o))
+            used.add(id(o))
+    return picks[:n]
+
+
 # --- card text -------------------------------------------------------------------------
 
 

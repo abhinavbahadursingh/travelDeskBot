@@ -98,6 +98,7 @@ _REQUEST_TIMING_COLUMNS = [
     ("ai_rank_summary_done_ms", "INTEGER"),
     ("response_sent_ms", "INTEGER"),
     ("total_ms", "INTEGER"),
+    ("offers_posted_ms", "INTEGER"),  # received → top offers posted (Slack), before the AI pick
     ("ai_calls", "INTEGER"),
     ("supplier_calls", "INTEGER"),
     ("offers_found", "INTEGER"),

@@ -15,6 +15,7 @@ Flow:
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import threading
@@ -29,6 +30,7 @@ from traveldesk import config, timing
 from traveldesk.booking import flight_scope, letsfg_booking, ticket_policy, traveller_profile
 from traveldesk.clients import letsfg_rest
 from traveldesk.storage import db, secure_store
+from traveldesk.web import offers as offer_logic
 
 logging.basicConfig(
     level=logging.INFO,
@@ -198,9 +200,14 @@ def run_search(client, channel, thread_ts, user, text, traveller, *, received=No
 
 def _run_search(client, channel, thread_ts, user, text, traveller, row_id) -> str:
     """Search + pick, then post the outcome. Returns the outcome for the timing row."""
+
+    def show_offers(offers, route):
+        if not _stopped(row_id):
+            _post_top_offers(client, channel, thread_ts, offers, route)
+
     try:
         agent = agent_factory.get_agent()
-        picked = _call_agent_pick(agent, text, traveller, row_id)
+        picked = _call_agent_pick(agent, text, traveller, row_id, on_offers=show_offers)
     except Exception as e:  # noqa: BLE001 — surfaced to user
         log.exception("pick failed for row %s", row_id)
         if _stopped(row_id):
@@ -245,8 +252,41 @@ def _run_search(client, channel, thread_ts, user, text, traveller, row_id) -> st
     return "picked"
 
 
-def _call_agent_pick(agent, text, traveller, row_id):
-    """Call agent.pick with booking_id when the provider supports it."""
+_TOP_OFFERS = 5
+
+
+def _post_top_offers(client, channel, thread_ts, offers, route) -> None:
+    """In the request's thread, as soon as LetsFG answers: the top offers, before Claude picks."""
+    top = offer_logic.top_offers(offers, _TOP_OFFERS)
+    if not top:
+        return
+    lines = []
+    for tag, offer in top:
+        c = offer_logic.card(offer, tag)
+        arr = c["arr"] + (f" (+{c['arr_day_offset']})" if c["arr_day_offset"] else "")
+        lines.append(
+            f"• *{c['tag']}* · {c['airline']} · {c['dep']} → {arr} · {c['duration']}"
+            f" · {_money(c['price'], c['currency'])}"
+        )
+    found = len(offers)
+    note = "\n_Outbound times; prices are for the round trip._" if route.get("return_from") else ""
+    text = (
+        f"Found {found} flight{'s' if found != 1 else ''}. Top {len(top)} while I pick one by the "
+        f"company rule:\n" + "\n".join(lines) + note
+    )
+    try:
+        client.chat_postMessage(channel=channel, thread_ts=thread_ts, text=text)
+    except Exception as e:  # noqa: BLE001 — the pick and its card still follow
+        log.warning("could not post top offers: %s", type(e).__name__)
+        return
+    if t := timing.current():
+        t.offers_posted()
+
+
+def _call_agent_pick(agent, text, traveller, row_id, on_offers=None):
+    """Call agent.pick with booking_id (and on_offers) when the provider supports them."""
+    if on_offers and "on_offers" in inspect.signature(agent.pick).parameters:
+        return agent.pick(text, traveller, booking_id=row_id, on_offers=on_offers)
     try:
         return agent.pick(text, traveller, booking_id=row_id)
     except TypeError:

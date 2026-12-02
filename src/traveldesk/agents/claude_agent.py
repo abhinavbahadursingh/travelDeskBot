@@ -432,7 +432,7 @@ def _mismatch_message(wrong: list[dict]) -> str:
     )
 
 
-def _pick_rest(request: str, traveller: dict, booking_id: int | None) -> dict:
+def _pick_rest(request: str, traveller: dict, booking_id: int | None, on_offers=None) -> dict:
     """REST backend: Haiku extracts the route, Python searches, Sonnet chooses,
     Python validates the choice. IDs come from the REST search so they can be
     booked via REST /flights/book."""
@@ -491,6 +491,12 @@ def _pick_rest(request: str, traveller: dict, booking_id: int | None) -> dict:
             f"({config.MAX_PRICE:.0f} {config.CURRENCY}).{cheapest_txt}",
         }
 
+    if on_offers:
+        # Show the offers before the AI pick (Slack posts a top 5); never let that stop the pick.
+        try:
+            on_offers(offers, {"origin": origin, "destination": dest, "depart_date": dep, "return_from": ret})
+        except Exception as e:  # noqa: BLE001
+            log.warning("on_offers callback failed: %s", type(e).__name__)
     model = pick_model_for("pick", request, booking_id=booking_id)
     choose_system = f"""{_COMMON}
 
@@ -551,9 +557,11 @@ message: reason in under 20 words"""
     }
 
 
-def pick(request: str, traveller: dict, booking_id: int | None = None) -> dict:
-    """Search and pick only. Never books, regardless of DRY_RUN."""
-    return _pick_rest(request, traveller, booking_id)
+def pick(request: str, traveller: dict, booking_id: int | None = None, on_offers=None) -> dict:
+    """Search and pick only. Never books, regardless of DRY_RUN.
+
+    on_offers(offers, route): called once with the bookable offers, before the AI pick."""
+    return _pick_rest(request, traveller, booking_id, on_offers=on_offers)
 
 
 def confirm(picked: dict, traveller: dict, booking_id: int | None = None) -> dict:

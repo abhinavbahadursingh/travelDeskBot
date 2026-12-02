@@ -53,6 +53,7 @@ class RequestTimer:
         self.supplier_calls = 0
         self.offers_found: int | None = None
         self.retried = False
+        self.offers_posted_ms: int | None = None
         self._last = self.received
         self._ms: dict[str, int] = {}
         self._seen: set[str] = set()
@@ -72,6 +73,10 @@ class RequestTimer:
             if stage == "response_sent":
                 self._done = True
 
+    def offers_posted(self) -> None:
+        """Slack showed the top offers (before the AI pick): ms since received, not a stage."""
+        self.offers_posted_ms = int((time.time() - self.received) * 1000)
+
     @property
     def total_ms(self) -> int | None:
         return int((self._last - self.received) * 1000) if "response_sent" in self._seen else None
@@ -86,6 +91,7 @@ class RequestTimer:
             "ack_ms": self.ack_ms,
             **{f"{s}_ms": self._ms.get(s) for s in STAGES},
             "total_ms": self.total_ms,
+            "offers_posted_ms": self.offers_posted_ms,
             "ai_calls": self.ai_calls,
             "supplier_calls": self.supplier_calls,
             "offers_found": self.offers_found,
