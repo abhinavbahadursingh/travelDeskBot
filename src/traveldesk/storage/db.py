@@ -78,6 +78,30 @@ _AI_USAGE_COLUMNS = [
     ("cache_read_tokens", "INTEGER"),
     ("cache_creation_tokens", "INTEGER"),
     ("est_cost_usd", "REAL"),
+    ("duration_ms", "INTEGER"),  # wall time of the API call; NULL on rows from before it was recorded
+]
+
+# One row per flight search: how long each stage took (see traveldesk.timing).
+_REQUEST_TIMING_COLUMNS = [
+    ("id", "INTEGER PRIMARY KEY AUTOINCREMENT"),
+    ("request_id", "TEXT UNIQUE"),  # slack-<bookings.id> or web-<search id>
+    ("channel", "TEXT"),  # slack / web
+    ("query_text", "TEXT"),
+    ("created_at", "TEXT"),
+    ("booking_id", "INTEGER"),
+    ("outcome", "TEXT"),  # picked / ok / need_info / no_match / failed
+    ("ack_ms", "INTEGER"),  # received → "Searching…" posted (Slack)
+    ("ai_parse_done_ms", "INTEGER"),
+    ("supplier_search_started_ms", "INTEGER"),
+    ("first_results_ms", "INTEGER"),
+    ("all_results_ms", "INTEGER"),
+    ("ai_rank_summary_done_ms", "INTEGER"),
+    ("response_sent_ms", "INTEGER"),
+    ("total_ms", "INTEGER"),
+    ("ai_calls", "INTEGER"),
+    ("supplier_calls", "INTEGER"),
+    ("offers_found", "INTEGER"),
+    ("retried", "INTEGER"),  # 1 = wrong airport code, extract + search ran twice
 ]
 
 
@@ -103,6 +127,17 @@ def _conn():
             conn.execute(f"ALTER TABLE ai_usage ADD COLUMN {name} {coltype}")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_usage_booking ON ai_usage(booking_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_usage_model ON ai_usage(model)")
+
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS request_timings ("
+        + ", ".join(f"{n} {t}" for n, t in _REQUEST_TIMING_COLUMNS)
+        + ")"
+    )
+    existing_timing = {row[1] for row in conn.execute("PRAGMA table_info(request_timings)")}
+    for name, coltype in _REQUEST_TIMING_COLUMNS:
+        if name not in existing_timing:
+            conn.execute(f"ALTER TABLE request_timings ADD COLUMN {name} {coltype.replace(' UNIQUE', '')}")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_request_timings_created ON request_timings(created_at)")
     return conn
 
 
@@ -522,6 +557,7 @@ def record_ai_usage(
     output_tokens: int = 0,
     cache_read_tokens: int = 0,
     cache_creation_tokens: int = 0,
+    duration_ms: int | None = None,
 ) -> int:
     """Insert one row into ai_usage. Returns the new row id."""
     est = estimate_cost_usd(
@@ -536,7 +572,7 @@ def record_ai_usage(
             "INSERT INTO ai_usage ("
             "created_at, booking_id, provider, model, task_kind, "
             "input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, "
-            "est_cost_usd) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "est_cost_usd, duration_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (
                 _now(),
                 booking_id,
@@ -548,9 +584,24 @@ def record_ai_usage(
                 int(cache_read_tokens or 0),
                 int(cache_creation_tokens or 0),
                 est,
+                duration_ms,
             ),
         )
         return cur.lastrowid
+
+
+def save_request_timing(row: dict) -> None:
+    """Insert or update one search's stage timings, keyed by request_id."""
+    cols = [n for n, _ in _REQUEST_TIMING_COLUMNS if n not in ("id", "created_at")]
+    values = [row.get(n) for n in cols]
+    updates = ", ".join(f"{n}=excluded.{n}" for n in cols if n != "request_id")
+    with _lock, _conn() as c:
+        c.execute(
+            f"INSERT INTO request_timings (created_at, {', '.join(cols)}) "
+            f"VALUES (?, {', '.join('?' for _ in cols)}) "
+            f"ON CONFLICT(request_id) DO UPDATE SET {updates}",
+            [_now(), *values],
+        )
 
 
 def usage_for_booking(booking_id: int) -> list[dict]:

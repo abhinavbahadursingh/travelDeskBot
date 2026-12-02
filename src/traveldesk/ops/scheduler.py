@@ -93,6 +93,9 @@ def build_scheduler(cfg: OpsSettings | None = None) -> BlockingScheduler:
 
 def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    from traveldesk import timing
+
+    timing.setup_file_log()  # supplier=… ms=… lines also go to logs/timing.log
     ap = argparse.ArgumentParser(prog="python -m traveldesk.ops.scheduler")
     ap.add_argument("--once", choices=sorted(JOBS), help="run one job once and exit")
     args = ap.parse_args(argv)

@@ -25,7 +25,7 @@ from slack_bolt import App
 from slack_bolt.adapter.socket_mode import SocketModeHandler
 
 from traveldesk import agents as agent_factory
-from traveldesk import config
+from traveldesk import config, timing
 from traveldesk.booking import flight_scope, letsfg_booking, ticket_policy, traveller_profile
 from traveldesk.clients import letsfg_rest
 from traveldesk.storage import db, secure_store
@@ -66,11 +66,12 @@ _HELP_WORDS = {"", "help", "hi", "hello", "hey", "?"}
 
 @app.command("/traveldesk")
 def traveldesk(ack, command, client):
+    received = time.time()
     ack()  # Slack needs an answer within 3 seconds; the real work runs in a thread
     user = command["user_id"]
     text = (command.get("text") or "").strip()
     dm = client.conversations_open(users=user)["channel"]["id"]
-    start_request(client, user, text, dm)
+    start_request(client, user, text, dm, received=received)
 
 
 @app.event("message")
@@ -97,7 +98,9 @@ def on_message(event, client):
             text="To start a new request, send it as a new message (not a thread reply).",
         )
         return
-    start_request(client, event["user"], (event.get("text") or "").strip(), event["channel"])
+    start_request(
+        client, event["user"], (event.get("text") or "").strip(), event["channel"], received=time.time()
+    )
 
 
 # Search outcomes a thread reply can answer. Only rows run_search stopped
@@ -105,8 +108,10 @@ def on_message(event, client):
 _FOLLOW_UP_STATUSES = ("need_info", "no_match")
 
 
-def start_request(client, user, text, dm):
-    """Shared by /traveldesk and DMs: checks, then search on a background thread."""
+def start_request(client, user, text, dm, received: float | None = None):
+    """Shared by /traveldesk and DMs: checks, then search on a background thread.
+
+    `received`: when the Slack event arrived (time.time()), for request_timings."""
     if text.lower().strip(" !.") in _HELP_WORDS:
         client.chat_postMessage(channel=dm, text=HELP)
         return
@@ -159,9 +164,11 @@ def start_request(client, user, text, dm):
         return
 
     first = client.chat_postMessage(channel=dm, text=f":airplane: *{text}*\nSearching flights… (2–3 minutes)")
+    received = received or time.time()
     threading.Thread(
         target=run_search,
         args=(client, dm, first["ts"], user, text, traveller),
+        kwargs={"received": received, "ack_ms": int((time.time() - received) * 1000)},
         daemon=True,
     ).start()
 
@@ -175,20 +182,33 @@ def say(client, channel, thread_ts, text):
 # ---------------------------------------------------------------------------
 
 
-def run_search(client, channel, thread_ts, user, text, traveller):
+def run_search(client, channel, thread_ts, user, text, traveller, *, received=None, ack_ms=None):
+    """Timed wrapper: one request_timings row per search (measurement only)."""
     row_id, _key = db.new_request(user, text, config.AI_PROVIDER, thread_ts=thread_ts)
+    timer = timing.start("slack", text, request_id=f"slack-{row_id}", received=received)
+    timer.booking_id, timer.ack_ms = row_id, ack_ms
+    try:
+        timer.outcome = _run_search(client, channel, thread_ts, user, text, traveller, row_id)
+    finally:
+        timer.save()
+        timing.clear()
+
+
+def _run_search(client, channel, thread_ts, user, text, traveller, row_id) -> str:
+    """Search + pick, then post the outcome. Returns the outcome for the timing row."""
     try:
         agent = agent_factory.get_agent()
         picked = _call_agent_pick(agent, text, traveller, row_id)
     except Exception as e:  # noqa: BLE001 — surfaced to user
         log.exception("pick failed for row %s", row_id)
         if _stopped(row_id):
-            return
+            return "cancelled"
         db.update(row_id, status="failed", details={"error": str(e)})
         say(client, channel, thread_ts, f":x: Search failed: {e}")
-        return
+        timing.mark("response_sent")
+        return "failed"
     if _stopped(row_id):
-        return
+        return "cancelled"
 
     status = picked.get("status")
     if status != "picked":
@@ -204,7 +224,8 @@ def run_search(client, channel, thread_ts, user, text, traveller):
             thread_ts,
             f":warning: Not booked ({status}). {picked.get('message', '')}\n{picked.get('summary', '')}{hint}",
         )
-        return
+        timing.mark("response_sent")
+        return status or "failed"
 
     price = picked.get("price")
     currency = picked.get("currency") or config.CURRENCY
@@ -218,6 +239,8 @@ def run_search(client, channel, thread_ts, user, text, traveller):
     )
 
     _post_confirmation_card(client, row_id, user, text, picked, channel, traveller)
+    timing.mark("response_sent")
+    return "picked"
 
 
 def _call_agent_pick(agent, text, traveller, row_id):
@@ -2331,6 +2354,7 @@ def _heartbeat(stop: threading.Event, interval: float, started: float) -> None:
 
 def main() -> None:
     """Start the bot (Socket Mode). Run with: python -m traveldesk"""
+    timing.setup_file_log()
     log.info(
         "TravelDesk bot starting (provider=%s, DRY_RUN=%s)",
         config.AI_PROVIDER,

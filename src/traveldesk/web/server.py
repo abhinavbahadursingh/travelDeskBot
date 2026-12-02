@@ -37,14 +37,17 @@ import json
 import logging
 import os
 import re
+import time
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
+from traveldesk import timing
 from traveldesk.web import admin, admin_auth, admin_drafts, booking
 from traveldesk.web.searches import FOLLOW_UP_STATUSES, SearchStore, follow_up_text
 
 log = logging.getLogger("traveldesk.web")
+_timing_log = logging.getLogger("traveldesk.timing")
 
 _MAX_BODY = 16 * 1024
 _MAX_TEXT = 300
@@ -123,6 +126,8 @@ class Api:
 
     def get_search(self, m, _body) -> Response:
         job = self.searches.get(m.group(1))
+        if job and job.status != "running":
+            job.delivered()
         return (200, job.to_json()) if job else (404, {"error": "Search not found or expired. Search again."})
 
     def reply_to_search(self, m, body) -> Response:
@@ -219,6 +224,7 @@ def _details(body: dict) -> dict | None:
 def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def _send(self, status: int, payload) -> None:
+            self._status = status
             data = json.dumps(payload, ensure_ascii=False).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -249,17 +255,32 @@ def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
                 status, payload = 500, {"error": "Something went wrong. Check the web service log."}
             self._send(status, payload)
 
+        def _timed(self, method: str) -> None:
+            """Request timing: method, path (query left out: it can hold a user id), status, ms."""
+            start = time.monotonic()
+            self._status = None
+            try:
+                self._dispatch(method)
+            finally:
+                _timing_log.info(
+                    "http method=%s path=%s status=%s ms=%d",
+                    method,
+                    self.path.partition("?")[0],
+                    self._status,
+                    int((time.monotonic() - start) * 1000),
+                )
+
         def do_GET(self):  # noqa: N802 — http.server naming
-            self._dispatch("GET")
+            self._timed("GET")
 
         def do_POST(self):  # noqa: N802
-            self._dispatch("POST")
+            self._timed("POST")
 
         def do_PUT(self):  # noqa: N802
-            self._dispatch("PUT")
+            self._timed("PUT")
 
         def do_DELETE(self):  # noqa: N802
-            self._dispatch("DELETE")
+            self._timed("DELETE")
 
         def log_message(self, fmt, *args):
             log.info("%s %s", self.address_string(), fmt % args)
@@ -270,6 +291,7 @@ def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
 def main() -> None:
     host = os.environ.get("TRAVELDESK_WEB_HOST", "127.0.0.1")
     port = int(os.environ.get("TRAVELDESK_WEB_PORT", "8787"))
+    timing.setup_file_log()
     server = ThreadingHTTPServer((host, port), make_handler(Api()))
     log.info("TravelDesk web service on http://%s:%d", host, port)
     try:

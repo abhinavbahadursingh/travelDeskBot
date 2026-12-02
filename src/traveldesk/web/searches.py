@@ -17,7 +17,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from traveldesk import config
+from traveldesk import config, timing
 from traveldesk.agents import claude_agent as agent
 from traveldesk.booking import ticket_policy
 from traveldesk.web import offers as offer_logic
@@ -96,6 +96,14 @@ class Search:
     search_id: str | None = None
     offers: list = field(default_factory=list)  # raw bookable offers, cheapest first
     found: int = 0
+    timer: timing.RequestTimer | None = field(default=None, repr=False)
+
+    def delivered(self) -> None:
+        """The page has received this finished search: the end of its timing."""
+        if self.timer and self.finished is not None:
+            self.timer.mark("response_sent")
+            self.timer.save()
+            self.timer = None
 
     def offer(self, offer_id: str) -> dict | None:
         return next((o for o in self.offers if str(o.get("id")) == str(offer_id)), None)
@@ -161,6 +169,7 @@ class SearchStore:
             return self._jobs.get(job_id)
 
     def _run(self, job: Search) -> None:
+        timer = timing.start("web", job.text, request_id=f"web-{job.id}", received=job.started)
         try:
             result = self._runner(job.text)
         except Exception as e:  # noqa: BLE001 — reported to the page
@@ -173,6 +182,10 @@ class SearchStore:
         job.found = int(result.get("found") or len(offers))
         job.message = result.get("message") or ""
         job.finished = time.time()
+        timer.outcome = result.get("status") or "failed"
+        timer.save()  # saved now in case the page never polls again; response_sent comes later
+        timing.clear()
+        job.timer = timer
         job.status = result.get("status") or "failed"  # last: readers poll on status
 
     def _evict(self) -> None:

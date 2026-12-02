@@ -24,12 +24,13 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 import unicodedata
 from datetime import date
 
 import anthropic
 
-from traveldesk import config
+from traveldesk import config, timing
 from traveldesk.booking import flight_scope, letsfg_booking
 from traveldesk.clients import letsfg_rest
 from traveldesk.storage import db
@@ -90,13 +91,20 @@ def _classify_complexity(request: str, booking_id: int | None = None) -> str:
         "search, or needing significant interpretation."
     )
     try:
+        start = time.monotonic()
         resp = _client().messages.create(
             model=config.CLAUDE_HAIKU_MODEL,
             max_tokens=4,
             system=system,
             messages=[{"role": "user", "content": request or ""}],
         )
-        _record_usage(resp, task_kind="classify", model=config.CLAUDE_HAIKU_MODEL, booking_id=booking_id)
+        _record_usage(
+            resp,
+            task_kind="classify",
+            model=config.CLAUDE_HAIKU_MODEL,
+            booking_id=booking_id,
+            duration_ms=int((time.monotonic() - start) * 1000),
+        )
         text = "".join(getattr(b, "text", "") for b in resp.content if b.type == "text").strip().lower()
         if "complex" in text:
             return "complex"
@@ -126,8 +134,13 @@ def pick_model_for(task_kind: str, request: str = "", booking_id: int | None = N
 # ---------------------------------------------------------------------------
 
 
-def _record_usage(resp, *, task_kind: str, model: str, booking_id: int | None) -> None:
+def _record_usage(
+    resp, *, task_kind: str, model: str, booking_id: int | None, duration_ms: int | None = None
+) -> None:
     """Pull token usage off a Messages response and log it to ai_usage."""
+    timing.ai_call()
+    if duration_ms is not None:
+        log.info("ai task=%s model=%s ms=%d", task_kind, model, duration_ms)
     usage = getattr(resp, "usage", None)
     if usage is None:
         return
@@ -145,6 +158,7 @@ def _record_usage(resp, *, task_kind: str, model: str, booking_id: int | None) -
             output_tokens=output_tokens,
             cache_read_tokens=cache_read,
             cache_creation_tokens=cache_creation,
+            duration_ms=duration_ms,
         )
     except Exception as e:  # noqa: BLE001 — never let logging kill the task
         log.warning("ai_usage insert failed: %s", e)
@@ -176,13 +190,20 @@ def _plain_json(
     model: str, system: str, prompt: str, *, task_kind: str, booking_id: int | None, max_tokens: int = 2000
 ) -> dict:
     """Tool-free Claude call that ends in one JSON object."""
+    start = time.monotonic()
     resp = _client().messages.create(
         model=model,
         max_tokens=max_tokens,
         system=system,
         messages=[{"role": "user", "content": prompt}],
     )
-    _record_usage(resp, task_kind=task_kind, model=model, booking_id=booking_id)
+    _record_usage(
+        resp,
+        task_kind=task_kind,
+        model=model,
+        booking_id=booking_id,
+        duration_ms=int((time.monotonic() - start) * 1000),
+    )
     text = "".join(getattr(b, "text", "") for b in resp.content if b.type == "text")
     out = _extract_json(text)
     if out.get("status") == "failed" and getattr(resp, "stop_reason", None) == "max_tokens":
@@ -254,6 +275,7 @@ date_from: YYYY-MM-DD departure date, return_from: YYYY-MM-DD or null,
 passengers: how many travellers or tickets the request asks for (1 if not said),
 status: "ok" or "need_info", message: short reason if need_info"""
     ex = _plain_json(model, system, request, task_kind="extract", booking_id=booking_id)
+    timing.mark("ai_parse_done")
     return {
         **ex,
         "origin": str(ex.get("origin") or "").upper(),
@@ -289,9 +311,14 @@ def _route_error(ex: dict) -> dict | None:
 
 
 def _search(ex: dict) -> dict:
-    return letsfg_rest.search_flights(
+    timing.mark("supplier_search_started")
+    out = letsfg_rest.search_flights(
         ex["origin"], ex["destination"], ex["date_from"], return_from=ex["return_from"]
     )
+    timing.mark("all_results")
+    if (t := timing.current()) and out.get("status") == "ok":
+        t.offers_found = len(out.get("offers") or [])
+    return out
 
 
 def _city_key(name) -> str:
@@ -410,6 +437,7 @@ message: reason in under 20 words"""
     base = {**base, "offers_found": len(offers), "offers_shown": shown}
     prompt = f"Request: {request}\nOffers JSON:\n{offers_json}"
     choice = _plain_json(model, choose_system, prompt, task_kind="pick", booking_id=booking_id)
+    timing.mark("ai_rank_summary_done")
     if choice.get("status") == "failed":
         return {
             **base,

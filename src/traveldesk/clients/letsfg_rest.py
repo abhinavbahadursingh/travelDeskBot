@@ -18,9 +18,22 @@ from typing import Any
 
 import httpx
 
-from traveldesk import config
+from traveldesk import config, timing
 
 log = logging.getLogger("letsfg_rest")
+# Same line shape as ops.supplier.logged_call, kept in logs/timing.log.
+_timing_log = logging.getLogger("traveldesk.timing")
+
+
+def _op_name(method: str, path: str) -> str:
+    if path == "/flights/search":
+        return "search"
+    if path == "/flights/book":
+        return "book"
+    if path.startswith("/flights/bookings/"):
+        return "get_booking"
+    return f"{method} {path}"
+
 
 TERMINAL_STATES = ("completed", "failed", "needs_attention")
 _RETRYABLE_HTTP = (429, 502, 503, 504)
@@ -64,15 +77,33 @@ def _request(method: str, path: str, *, json_body: dict | None = None, retries: 
     the caller says it is safe (book is safe because of idempotency_key)."""
     delay = 2.0
     for attempt in range(retries + 1):
+        start = time.monotonic()
         try:
             resp = _http().request(method, path, json=json_body)
         except httpx.HTTPError as e:
+            _timing_log.info(
+                "supplier=letsfg op=%s outcome=error ms=%d error=%s attempt=%d",
+                _op_name(method, path),
+                int((time.monotonic() - start) * 1000),
+                type(e).__name__,
+                attempt,
+            )
             if attempt < retries:
                 log.warning("LetsFG %s %s transport error, retrying: %s", method, path, type(e).__name__)
                 time.sleep(delay)
                 delay *= 2
                 continue
             raise RestError(0, {"error": "transport_error", "message": type(e).__name__}) from e
+        timing.supplier_call()
+        _timing_log.info(
+            "supplier=letsfg op=%s outcome=%s ms=%d http=%d bytes=%d attempt=%d",
+            _op_name(method, path),
+            "ok" if resp.status_code < 400 else "error",
+            int((time.monotonic() - start) * 1000),
+            resp.status_code,
+            len(resp.content or b""),
+            attempt,
+        )
         if resp.status_code in _RETRYABLE_HTTP and attempt < retries:
             log.warning("LetsFG %s %s HTTP %s, retrying", method, path, resp.status_code)
             time.sleep(delay)
@@ -115,6 +146,9 @@ def search_flights(
         body["return_from"] = return_from
     try:
         data = _request("POST", "/flights/search", json_body=body, retries=1)
+        # LetsFG sends every offer in this one reply (no polling), so the first
+        # and the last results arrive together.
+        timing.mark("first_results")
     except RestError as e:
         return _error_result(e, phase="search")
     search_id = data.get("search_id") or data.get("id")
