@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 from traveldesk import config, timing
 from traveldesk.agents import claude_agent as agent
-from traveldesk.booking import ticket_policy
+from traveldesk.booking import fare_choice, ticket_policy, trip
 from traveldesk.web import offers as offer_logic
 
 log = logging.getLogger("traveldesk.web.searches")
@@ -34,25 +34,27 @@ def follow_up_text(original: str, reply: str) -> str:
     return f"{original} — {reply}"
 
 
-def find_offers(text: str) -> dict:
+def find_offers(text: str, trip_overrides: dict | None = None) -> dict:
     """Same route handling as agent.pick (incl. the Sonnet retry on a wrong
     airport code) and the same MAX_PRICE filter, without choosing an offer.
+    `trip_overrides`: the page's trip fields; they win over the text.
 
     Returns {"status": "ok", "route", "search_id", "offers", "found"} or
     {"status": "need_info" | "no_match" | "failed", "message", ...}."""
-    ex = agent._extract_route(text, config.CLAUDE_HAIKU_MODEL, None)
+    ex = agent.extract_trip(text, config.CLAUDE_HAIKU_MODEL, None, overrides=trip_overrides)
     if err := agent._route_error(ex):
-        return err
+        return {**err, "overridden": ex.get("overridden") or []}
     search = agent._search(ex)
     wrong = agent._wrong_airports(ex, search, text)
     if wrong:
         log.warning("web search: airport code mismatch %s; retrying with Sonnet", wrong)
-        ex = agent._extract_route(text, config.CLAUDE_SONNET_MODEL, None, wrong=wrong)
+        ex = agent.extract_trip(text, config.CLAUDE_SONNET_MODEL, None, wrong=wrong, overrides=trip_overrides)
         if err := agent._route_error(ex):
-            return err
+            return {**err, "overridden": ex.get("overridden") or []}
         search = agent._search(ex)
         wrong = agent._wrong_airports(ex, search, text)
     route = {k: ex[k] for k in ("origin", "destination", "date_from", "return_from", "passengers")}
+    route |= {"trip": ex.get("trip") or {}, "overridden": ex.get("overridden") or []}
     if wrong:
         return {"status": "need_info", "message": agent._mismatch_message(wrong), "route": route}
     if search["status"] != "ok":
@@ -74,6 +76,17 @@ def find_offers(text: str) -> dict:
             + (f" Cheapest found: {cheapest:.0f} {search['currency']}." if cheapest else ""),
             "route": route,
         }
+    pref = route["trip"].get("return_time_pref", "any")
+    if route["return_from"] and pref != "any":
+        # Round trip with a preferred return time: keep the fares whose return fits it.
+        timed = fare_choice.filter_time(bookable, pref, "inbound")
+        if not timed:
+            return {
+                "status": "no_match",
+                "message": f"No round trip for {where} comes back in the {pref}. Try another return time.",
+                "route": route,
+            }
+        bookable = timed
     return {
         "status": "ok",
         "route": route,
@@ -97,6 +110,9 @@ class Search:
     offers: list = field(default_factory=list)  # raw bookable offers, cheapest first
     found: int = 0
     timer: timing.RequestTimer | None = field(default=None, repr=False)
+    trip_overrides: dict | None = None  # the page's trip fields (one way / round trip, return…)
+    hotel: bool = False  # "Book hotel for these nights": recorded on the booking, not booked
+    need_return: bool = False  # round trip asked for, return day unknown
 
     def delivered(self) -> None:
         """The page has received this finished search: the end of its timing."""
@@ -104,6 +120,15 @@ class Search:
             self.timer.mark("response_sent")
             self.timer.save()
             self.timer = None
+
+    def hotel_stay(self) -> dict | None:
+        """Check-in / check-out for "Book hotel for these nights" (recorded only)."""
+        if not self.hotel or not self.route.get("trip"):
+            return None
+        try:
+            return trip.hotel_stay(trip.from_json(self.route["trip"], check_past=False))
+        except trip.TripError:
+            return None
 
     def offer(self, offer_id: str) -> dict | None:
         return next((o for o in self.offers if str(o.get("id")) == str(offer_id)), None)
@@ -123,6 +148,12 @@ class Search:
             "can_reply": self.status in FOLLOW_UP_STATUSES,
             # More tickets asked for than this traveller may book: warn before they confirm.
             "ticket_warning": ticket_policy.multi_ticket_warning(self.user, self.route.get("passengers")),
+            "trip": self.route.get("trip") or None,
+            "trip_summary": _trip_summary(self.route.get("trip")),
+            # Fields the page set that differ from what the text said: the page shows a note.
+            "overridden": self.route.get("overridden") or [],
+            "need_return": self.need_return,
+            "hotel": self.hotel_stay(),
         }
         if self.status == "ok":
             picks = offer_logic.rank(self.offers)
@@ -132,6 +163,15 @@ class Search:
                 "all": [offer_logic.card(o) for o in self.offers],
             }
         return out
+
+
+def _trip_summary(t: dict | None) -> str | None:
+    if not t:
+        return None
+    try:
+        return trip.summary(trip.from_json(t, check_past=False))
+    except trip.TripError:
+        return None
 
 
 class SearchStore:
@@ -156,8 +196,10 @@ class SearchStore:
         self.workers = workers or config.SEARCH_WORKERS
         self._pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="web-search")
 
-    def start(self, user: str, text: str) -> Search:
-        job = Search(id=secrets.token_urlsafe(9), user=user, text=text)
+    def start(self, user: str, text: str, trip_overrides: dict | None = None, hotel: bool = False) -> Search:
+        job = Search(
+            id=secrets.token_urlsafe(9), user=user, text=text, trip_overrides=trip_overrides, hotel=hotel
+        )
         with self._lock:
             self._evict()
             self._jobs[job.id] = job
@@ -172,12 +214,17 @@ class SearchStore:
     def _run(self, job: Search) -> None:
         timer = timing.start("web", job.text, request_id=f"web-{job.id}", received=job.started)
         try:
-            result = self._runner(job.text)
+            result = (
+                self._runner(job.text, job.trip_overrides) if job.trip_overrides else self._runner(job.text)
+            )
         except Exception as e:  # noqa: BLE001 — reported to the page
             log.exception("web search %s failed", job.id)
             result = {"status": "failed", "message": f"Search failed: {type(e).__name__}"}
         offers = sorted(result.get("offers") or [], key=lambda o: offer_logic.price(o) or 0.0)
         job.route = result.get("route") or {}
+        if result.get("overridden") and not job.route.get("overridden"):
+            job.route = {**job.route, "overridden": result["overridden"]}
+        job.need_return = bool(result.get("need_return"))
         job.search_id = result.get("search_id")
         job.offers = offers
         job.found = int(result.get("found") or len(offers))

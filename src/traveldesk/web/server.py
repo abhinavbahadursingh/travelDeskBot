@@ -5,7 +5,9 @@
                                        as header X-User-Session on every other /api/book call
   POST /api/book/logout
   GET  /api/book/travellers            people in travellers.json (+ `username`: their Slack name)
-  POST /api/book/searches              {user, text}        → 202 {id, status: "running"}
+  POST /api/book/searches              {user, text, trip?, hotel?} → 202 {id, status: "running"}
+                                       trip: {trip_type, return_date | return_in_days,
+                                       return_time_pref, flex_days}; set fields win over the text
   GET  /api/book/searches/<id>         status, picks and all bookable flights
   POST /api/book/searches/<id>/reply   {user, text}        → 202 new search (original text + reply),
                                        only while the search's `can_reply` is true
@@ -45,10 +47,12 @@ import os
 import re
 import time
 from collections.abc import Callable
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
 from traveldesk import timing
+from traveldesk.booking import trip
 from traveldesk.web import admin, admin_auth, admin_drafts, booking, user_auth
 from traveldesk.web.searches import FOLLOW_UP_STATUSES, SearchStore, follow_up_text
 
@@ -135,8 +139,11 @@ class Api:
         user, text = str(body.get("user") or ""), str(body.get("text") or "").strip()
         if not text or len(text) > _MAX_TEXT:
             return 400, {"error": f"Describe the trip in 1–{_MAX_TEXT} characters."}
+        trip_fields, err = _trip_fields(body.get("trip"))
+        if err:
+            return 400, {"error": err}
         booking.require_traveller(user)
-        return 202, self.searches.start(user, text).to_json()
+        return 202, self.searches.start(user, text, trip_fields, hotel=bool(body.get("hotel"))).to_json()
 
     def get_search(self, m, body) -> Response:
         job = self.searches.get(m.group(1))
@@ -167,7 +174,7 @@ class Api:
         if len(text) > _MAX_FOLLOW_UP:
             return 400, {"error": "Too many replies. Start a new search with the whole trip."}
         booking.require_traveller(user)
-        return 202, self.searches.start(user, text).to_json()
+        return 202, self.searches.start(user, text, job.trip_overrides, hotel=job.hotel).to_json()
 
     def send_request(self, _m, body) -> Response:
         job = self.searches.get(str(body.get("search") or ""))
@@ -248,6 +255,43 @@ def _as_signed_in(body: dict, headers) -> dict:
 
 _ADMIN_LIST = re.compile(r"^/api/admin/travellers$")
 _ADMIN_ONE = re.compile(r"^/api/admin/travellers/([A-Za-z0-9]+)$")
+
+
+_TRIP_KEYS = ("trip_type", "depart_date", "return_date", "return_in_days", "return_time_pref", "flex_days")
+
+
+def _trip_fields(raw) -> tuple[dict | None, str | None]:
+    """The page's trip fields, checked for shape (the dates are checked against the
+    request once it is read). (fields or None, error or None)."""
+    if raw in (None, {}):
+        return None, None
+    if not isinstance(raw, dict):
+        return None, "trip must be an object."
+    out = {k: raw[k] for k in _TRIP_KEYS if raw.get(k) not in (None, "")}
+    if out.get("trip_type") not in (None, *trip.BOOKABLE):
+        return None, "Trip type must be one_way or round_trip (multi-city isn't available yet)."
+    if out.get("return_time_pref") not in (None, *trip.TIME_PREFS):
+        return None, "Return time must be any, morning, afternoon or evening."
+    for k in ("depart_date", "return_date"):
+        if k in out:
+            try:
+                out[k] = date.fromisoformat(str(out[k])).isoformat()
+            except ValueError:
+                return None, f"{k} must be a date like 2026-12-15."
+    for k, allowed in (("flex_days", trip.FLEX_DAYS), ("return_in_days", range(0, 366))):
+        if k in out:
+            try:
+                out[k] = int(out[k])
+            except (TypeError, ValueError):
+                return None, f"{k} must be a whole number."
+            if out[k] not in allowed:
+                return None, f"{k} is out of range."
+    if out.get("depart_date") and out.get("return_date") and out["return_date"] < out["depart_date"]:
+        return None, "The return date must be on or after the departure date."
+    if out.get("trip_type") == trip.ONE_WAY:
+        out.pop("return_date", None)
+        out.pop("return_in_days", None)
+    return out or None, None
 
 
 def _details(body: dict) -> dict | None:

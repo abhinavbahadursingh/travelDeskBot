@@ -95,6 +95,16 @@ def _chosen(search: Search, offer_id: str, user: str) -> tuple[dict, dict]:
     return profile, offer_logic.pick_record(search.route, search.search_id, offer, offers_found=search.found)
 
 
+def _trip_columns(search: Search) -> dict:
+    """The trip's columns on the booking row, and the hotel nights if asked (recorded
+    only: no hotel is booked)."""
+    t = search.route.get("trip") or {}
+    out = {k: t.get(k) for k in ("trip_type", "return_date", "return_time_pref", "flex_days")} if t else {}
+    if stay := search.hotel_stay():
+        out |= {"hotel_check_in": stay["check_in"], "hotel_check_out": stay["check_out"]}
+    return out
+
+
 def _ready_to_book(user: str, profile: dict, picked: dict, details: dict | None) -> bool:
     """Save typed passenger details (if any), then insist the profile can book this
     trip: 409 with `needs` (the form) while details are missing. True if saved."""
@@ -116,7 +126,12 @@ def send_to_slack(search: Search, offer_id: str, user: str, slack_client=None) -
     thread_ts = slack_out.post_intro(slack_client, dm, search.text)
     row_id, _key = db.new_request(user, search.text, config.AI_PROVIDER, thread_ts=thread_ts)
     db.update(
-        row_id, status="awaiting_confirm", price=picked["price"], currency=picked["currency"], details=picked
+        row_id,
+        status="awaiting_confirm",
+        price=picked["price"],
+        currency=picked["currency"],
+        details=picked,
+        **_trip_columns(search),
     )
     slack_out.post_card(
         slack_client, row_id, user, search.text, picked, dm, traveller_profile.public_view(profile)
@@ -136,7 +151,12 @@ def confirm_and_book(
     _ready_to_book(user, profile, picked, details)
     row_id, _key = db.new_request(user, search.text, config.AI_PROVIDER)
     db.update(
-        row_id, status="awaiting_confirm", price=picked["price"], currency=picked["currency"], details=picked
+        row_id,
+        status="awaiting_confirm",
+        price=picked["price"],
+        currency=picked["currency"],
+        details=picked,
+        **_trip_columns(search),
     )
     db.confirm_from_web(row_id, user, via=db.WEB_ONLY)  # the bot books rows in this state
     log.info("web request #%s for %s confirmed on the web page (web only)", row_id, user)
@@ -206,6 +226,7 @@ def book_group(search: Search, offer_id: str, admin: str, members: list, slack_c
             price=picked["price"],
             currency=picked["currency"],
             details=picked,
+            **_trip_columns(search),
         )
         if needs is None:
             db.confirm_from_web(row_id, member, via=db.WEB_ONLY)

@@ -40,6 +40,35 @@ def stops(offer: dict) -> int:
     return max(len(_outbound_segments(offer)) - 1, 0)
 
 
+def _inbound_segments(offer: dict) -> list[dict]:
+    ib = offer.get("inbound")
+    segs = ib.get("segments") if isinstance(ib, dict) else None
+    return [s for s in segs or [] if isinstance(s, dict)]
+
+
+def return_leg(offer: dict) -> dict | None:
+    """The return flight of a round-trip offer, for its card; None for one way."""
+    segs = _inbound_segments(offer)
+    if not segs:
+        return None
+    first, last = segs[0], segs[-1]
+    dep, arr = _time(first.get("departure")), _time(last.get("arrival"))
+    total = (offer.get("inbound") or {}).get("total_duration_seconds")
+    if not (isinstance(total, (int, float)) and total > 0) and dep and arr:
+        total = None  # local times in two zones: no reliable difference
+    return {
+        "origin": str(first.get("origin") or ""),
+        "destination": str(last.get("destination") or ""),
+        "depart_at": str(first.get("departure") or "")[:16] or None,
+        "dep": _hhmm(first.get("departure")),
+        "arr": _hhmm(last.get("arrival")),
+        "arr_day_offset": (arr.date() - dep.date()).days if dep and arr else 0,
+        "stops": len(segs) - 1,
+        "duration": _duration_text(int(total)) if total else "",
+        "segments": [_segment(s) for s in segs],
+    }
+
+
 def _time(value) -> datetime | None:
     try:
         return datetime.fromisoformat(str(value)[:19])
@@ -217,6 +246,8 @@ def card(offer: dict, tag: tuple[str, str] | None = None) -> dict:
         "cabin": cabin or None,
         "price": price(offer),
         "currency": offer.get("currency") or config.CURRENCY,
+        # Round trip: the return flight (the price above covers both). Newer bot versions only.
+        "return_leg": return_leg(offer),
     }
 
 
@@ -248,4 +279,6 @@ def pick_record(route: dict, search_id: str, offer: dict, *, offers_found: int) 
         "last_flight_date": flight_scope.last_flight_date(offer) or ret or dep,
         "offer_link": offer.get("booking_url"),
         "message": "Chosen on the travel desk web page",
+        "trip": route.get("trip") or {},
+        **({"fare_kind": "round_trip"} if ret else {}),
     }
