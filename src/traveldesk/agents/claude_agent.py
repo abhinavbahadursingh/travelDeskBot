@@ -246,6 +246,71 @@ def _offers_json(offers: list[dict], limit: int = _OFFERS_JSON_LIMIT) -> tuple[s
     return "[" + ", ".join(parts) + "]", len(parts)
 
 
+def _flight_no(seg: dict) -> str:
+    """'AI 512' whether LetsFG gives '512' or 'AI 512'; just 'AI' when it gives none."""
+    code, no = str(seg.get("airline") or "").strip(), str(seg.get("flight_no") or "").strip()
+    if code and no.upper().startswith(code.upper()):
+        return no
+    return f"{code} {no}".strip()
+
+
+def _leg(segs: list[dict], total_seconds=None) -> dict:
+    """One direction of a trip: times are the airports' local times, as LetsFG gives them."""
+    first, last = segs[0], segs[-1]
+    if not (isinstance(total_seconds, (int, float)) and total_seconds > 0):
+        total_seconds = sum(s.get("duration_seconds") or 0 for s in segs) or None
+    return {
+        "flights": [_flight_no(s) for s in segs],
+        "depart": f"{first.get('origin')} {str(first.get('departure') or '')[:16]}",
+        "arrive": f"{last.get('destination')} {str(last.get('arrival') or '')[:16]}",
+        "stops": len(segs) - 1,
+        "via": [s.get("destination") for s in segs[:-1]],
+        "duration_min": round(total_seconds / 60) if total_seconds else None,
+    }
+
+
+def _compact_offer(offer: dict) -> dict:
+    """Only what choosing by BOOKING_RULE needs: ~1/10 of a raw LetsFG offer.
+
+    The raw offer carries booking/unlock/checkout URLs, source metadata and
+    empty fields; sending all of it made the pick prompt ~29k tokens."""
+    legs = []
+    for key in ("outbound", "inbound"):
+        leg = offer.get(key)
+        segs = (
+            [s for s in (leg.get("segments") or []) if isinstance(s, dict)] if isinstance(leg, dict) else []
+        )
+        if segs:
+            legs.append(_leg(segs, leg.get("total_duration_seconds")))
+    if not legs and (segs := flight_scope.segments(offer)):
+        legs.append(_leg(segs))
+    names = [s.get("airline_name") or s.get("airline") for s in flight_scope.segments(offer)]
+    c = offer.get("conditions") if isinstance(offer.get("conditions"), dict) else {}
+    out = {
+        "id": offer.get("id"),
+        "price": _offer_price(offer),
+        "currency": offer.get("currency"),
+        "airline": " / ".join(dict.fromkeys(n for n in names if n)) or offer.get("owner_airline"),
+        "outbound": legs[0] if legs else None,
+        "return": legs[1] if len(legs) > 1 else None,
+        "baggage": {"checked": c.get("checked_bag"), "cabin": c.get("carry_on")},
+        "refundable": c.get("refund_before_departure"),
+        "changes": c.get("change_before_departure"),
+    }
+    if str(c.get("self_transfer") or "").lower() in ("self_transfer", "true", "yes"):
+        out["separate_tickets"] = True  # bags collected and checked in again at the connection
+    return _drop_empty(out)
+
+
+def _drop_empty(value):
+    if isinstance(value, dict):
+        kept = {k: _drop_empty(v) for k, v in value.items()}
+        return {k: v for k, v in kept.items() if v not in (None, "", [], {})}
+    if isinstance(value, list):
+        return [_drop_empty(v) for v in value]
+    return value
+
+
 def _extract_route(request: str, model: str, booking_id: int | None, wrong: list | None = None) -> dict:
     """The model's route: origin/destination codes and the cities they are in, dates."""
     correction = ""
@@ -436,7 +501,7 @@ status: "picked" or "no_match"
 offer_id: the chosen offer's "id", copied exactly
 summary: one line e.g. "IndiGo 6E-6218 · 24 Nov 06:05 DEL → 08:25 BOM · nonstop"
 message: reason in under 20 words"""
-    offers_json, shown = _offers_json(offers)
+    offers_json, shown = _offers_json([_compact_offer(o) for o in offers])
     base = {**base, "offers_found": len(offers), "offers_shown": shown}
     prompt = f"Request: {request}\nOffers JSON:\n{offers_json}"
     choice = _plain_json(model, choose_system, prompt, task_kind="pick", booking_id=booking_id)
