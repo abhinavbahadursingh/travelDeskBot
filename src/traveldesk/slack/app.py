@@ -49,6 +49,7 @@ app = App(token=config.SLACK_BOT_TOKEN, token_verification_enabled=False)
 from traveldesk.ops import group as _ops_group  # noqa: E402
 from traveldesk.ops import gst_report as _ops_gst  # noqa: E402
 from traveldesk.ops import slack_actions as _ops_slack_actions  # noqa: E402
+from traveldesk.slack import plan as _trip_planner  # noqa: E402
 from traveldesk.slack import round_trip as rt  # noqa: E402
 
 _ops_slack_actions.register(app)
@@ -57,6 +58,7 @@ HELP = (
     "*How to use /traveldesk*\n"
     "`/traveldesk Delhi to Mumbai Tuesday morning`\n"
     "`/traveldesk BLR to DEL 28 Nov after 6pm`\n"
+    "`/traveldesk plan 3 days in Goa from Mumbai for two, under 40k` plans the whole trip\n"
     "Or just message me here, e.g. `Delhi to Mumbai Tuesday morning`.\n"
     "I search real fares, pick one by the company rule, and ask you to confirm before booking."
 )
@@ -92,6 +94,10 @@ def on_message(event, client):
         return  # edits, deletions, joins, and messages posted by bots (incl. this one)
     if event.get("thread_ts") and event.get("thread_ts") != event.get("ts"):
         reply = (event.get("text") or "").strip()
+        if reply and _trip_planner.reply_in_thread(
+            client, event["user"], event["channel"], event["thread_ts"], reply
+        ):
+            return  # a planned trip's thread: answer its question or change it
         row = db.by_thread(event["user"], event["thread_ts"])
         if reply and row and row["status"] in _FOLLOW_UP_STATUSES and _row_details(row).get("search_stopped"):
             start_request(client, event["user"], f"{row['request']} — {reply}", event["channel"])
@@ -134,6 +140,11 @@ def start_request(client, user, text, dm, received: float | None = None, trip_ov
             log.exception("gst summary failed")
             reply = "Couldn't build the GST summary right now — check the bot's log."
         client.chat_postMessage(channel=dm, text=reply)
+        return
+
+    # `plan <trip>`: the trip planner (flights + stay + days), same trips as the /plan page.
+    if first.lower() == "plan":
+        _trip_planner.start(client, user, rest.strip(), dm)
         return
 
     # Several travellers (@mentions): the ops group flow (admins only; one Confirm for everyone).
@@ -1319,12 +1330,22 @@ def _handle_book_result(client, row_id, employee, employee_dm, picked, result, *
             client, employee_dm, ":hourglass: This booking is already waiting for payment on its secure link."
         )
         return
+    if (
+        (result.get("offer_expired") or result.get("price_changed"))
+        and isinstance(client, _QuietForTraveller)
+        and not (db.get(row_id) or {}).get("pair_id")  # two separate tickets: not re-priced here
+    ):
+        # Web only: re-check the fare and let the page ask "Continue?" (no Slack card).
+        db.update(
+            row_id, status="confirmed", details={**picked, **result, "message": "Checking the new fare…"}
+        )
+        threading.Thread(target=reprice_for_web, args=(row_id, picked, result), daemon=True).start()
+        return
     if (result.get("offer_expired") or result.get("price_changed")) and not isinstance(
         client, _QuietForTraveller
     ):
         # Fare expired or its price moved (first Confirm or the retry after adding
         # documents): re-price the same flight and ask the traveller to approve again.
-        # Web-only bookings can't get a Slack card, so they fall through to "Not booked".
         db.update(row_id, status="expired", details={**picked, **result})
         threading.Thread(
             target=reprice_and_reconfirm,
@@ -1986,7 +2007,7 @@ def check_travellers_health(client) -> None:
     if problem:
         log.error("travellers.json problem: %s. Nobody can search until it's fixed.", problem)
         text = (
-            f":rotating_light: *TravelDesk can't read travellers.json:* {problem}.\n"
+            f":rotating_light: *Wayvik can't read travellers.json:* {problem}.\n"
             "The bot is running, but nobody can search or book until the file is fixed. "
             "It's picked up automatically, no restart needed."
         )
@@ -2196,7 +2217,7 @@ def _escalate(client, row_id, employee, picked, reason) -> str:
     """Tell the travel admin(s). Field names only — never document values.
     Returns a sentence for the traveller saying who was told."""
     text = (
-        f":rotating_light: TravelDesk request #{row_id} for <@{employee}> needs a human.\n"
+        f":rotating_light: Wayvik request #{row_id} for <@{employee}> needs a human.\n"
         f"*Flight:* {picked.get('summary', '?')} "
         f"({picked.get('airline_name') or picked.get('airline') or '?'}"
         f"{', fare ' + picked['fare_type'] if picked.get('fare_type') else ''})\n"
@@ -2495,6 +2516,70 @@ def _new_confirmation(client, old_row, employee, employee_dm, picked):
     return row_id
 
 
+_REPRICE_KEEP = (
+    "request",
+    "model",
+    "provider",
+    "summary",
+    "depart_date",
+    "origin",
+    "destination",
+    "return_from",
+    "required_fields",
+)
+
+
+def _same_flight(search, picked):
+    """The offer in a fresh search for the flight the traveller chose (same segments), or None."""
+    sig = picked.get("signature")
+    return next(
+        (
+            o
+            for o in search.get("offers") or []
+            if isinstance(o, dict) and o.get("id") and [list(s) for s in flight_scope.signature(o)] == sig
+        ),
+        None,
+    )
+
+
+def reprice_for_web(row_id, picked, result):
+    """A web-only booking whose fare moved or expired at book time. Re-check the same
+    flight: found → the row goes back to awaiting_confirm with the new fare and
+    details["reprice"] = {old, new, currency}, for the page's "Fare updated from ₹X to ₹Y.
+    Continue?" (Continue = confirm_on_web, which keeps it web only). Gone → 'expired' with
+    details["offer_gone"], and the page searches again by itself. Nothing is booked here."""
+    search = _search_same_route(picked)
+    if _stopped(row_id):
+        return
+    base = {**picked, **result}
+    if search.get("status") != "ok":
+        msg = f"The fare changed and the new price couldn't be checked ({search.get('message', '')}). Nothing was booked or charged."
+        db.update(row_id, status="failed", details={**base, "message": msg})
+        return
+    match = _same_flight(search, picked)
+    if not match:
+        msg = "This flight is no longer available at LetsFG. Nothing was booked or charged."
+        db.update(row_id, status="expired", details={**base, "offer_gone": True, "message": msg})
+        return
+    new_price = flight_scope.offer_price(match)
+    cur = match.get("currency") or picked.get("currency") or ""
+    if config.MAX_PRICE and (new_price is None or new_price > config.MAX_PRICE):
+        msg = f"The fare is now {new_price} {cur}, above the trip budget. Nothing was booked or charged."
+        db.update(row_id, status="expired", details={**base, "message": msg})
+        return
+    keep = {k: picked[k] for k in _REPRICE_KEEP if k in picked}
+    reprice = {"old": picked.get("price"), "new": new_price, "currency": cur}
+    new_picked = _picked_from_offer(keep, match, search, book_attempt=0, reprice=reprice)
+    db.update(row_id, status="awaiting_confirm", price=new_price, currency=cur, details=new_picked)
+    log.info(
+        "web request #%s re-priced %s → %s %s; waiting for the traveller",
+        row_id,
+        reprice["old"],
+        new_price,
+        cur,
+    )
+
+
 def reprice_and_reconfirm(client, row_id, employee, employee_dm, picked, result, *, retry=True, stale=False):
     """Re-search the route and post a new card for the same flight at today's price.
     `retry` = after the traveller added documents; `stale` = the old card had sat too long."""
@@ -2509,15 +2594,7 @@ def reprice_and_reconfirm(client, row_id, employee, employee_dm, picked, result,
             f"({search.get('message', '')}). Nothing was booked or charged. Send the request again.",
         )
         return
-    sig = picked.get("signature")
-    match = next(
-        (
-            o
-            for o in search["offers"]
-            if isinstance(o, dict) and o.get("id") and [list(s) for s in flight_scope.signature(o)] == sig
-        ),
-        None,
-    )
+    match = _same_flight(search, picked)
     if not match:
         _notify(
             client,
@@ -2546,21 +2623,7 @@ def reprice_and_reconfirm(client, row_id, employee, employee_dm, picked, result,
     notice = f":arrows_counterclockwise: *Please approve again.* {change}"
     if retry:
         notice += " Your saved passport details will be sent with the booking."
-    keep = {
-        k: picked[k]
-        for k in (
-            "request",
-            "model",
-            "provider",
-            "summary",
-            "depart_date",
-            "origin",
-            "destination",
-            "return_from",
-            "required_fields",
-        )
-        if k in picked
-    }
+    keep = {k: picked[k] for k in _REPRICE_KEEP if k in picked}
     new_picked = _picked_from_offer(keep, match, search, notice=notice, book_attempt=0)
     _new_confirmation(client, db.get(row_id), employee, employee_dm, new_picked)
 
@@ -3068,7 +3131,7 @@ def main() -> None:
     """Start the bot (Socket Mode). Run with: python -m traveldesk"""
     timing.setup_file_log()
     log.info(
-        "TravelDesk bot starting (provider=%s, DRY_RUN=%s)",
+        "Wayvik bot starting (provider=%s, DRY_RUN=%s)",
         config.AI_PROVIDER,
         config.DRY_RUN,
     )

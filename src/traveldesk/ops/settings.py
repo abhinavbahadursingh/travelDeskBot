@@ -73,7 +73,8 @@ class OpsSettings(BaseSettings):
     # supplier → CGST+SGST, else IGST. No COMPANY_GSTIN → GST still computed, ITC status "na".
     company_state_code: str = ""
     digest_max_items_per_bucket: int = 10  # upper bound; lowered automatically to fit Slack's 50 blocks
-    dashboard_url: str = ""  # e.g. http://mac-mini.local:5173 → [Open booking] links to /?booking=<id>
+    # e.g. http://mac-mini.local:5173 → [Open booking] links to /dashboard?booking=<id>
+    dashboard_url: str = ""
 
     # Ledger: a booking-time (pending) debit with no ticket after this → "Charged, no ticket".
     # Also when a pending group traveller is moved to "needs action".

@@ -26,7 +26,7 @@ import logging
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 
 import anthropic
 
@@ -331,6 +331,8 @@ def _extract_route(request: str, model: str, booking_id: int | None, wrong: list
     system = f"""{_COMMON}
 
 Today is {trip.today():%A} {trip.today().isoformat()} (Asia/Kolkata).
+The next 14 days, for "tomorrow", "next Monday", "this weekend" and the like:
+{_calendar(trip.today())}
 Extract the flight search from the request.
 International trips are fully supported. A city with no country named is in
 India; a city or country outside India that the request names (e.g. Baku,
@@ -365,6 +367,12 @@ status: "ok" or "need_info", message: short reason if need_info"""
         "return_from": ex.get("return_from") or None,
         "passengers": _passengers(ex.get("passengers")),
     }
+
+
+def _calendar(today_: date, days: int = 14) -> str:
+    return ", ".join(
+        f"{d:%a} {d.isoformat()}" for d in (today_ + timedelta(days=k) for k in range(1, days + 1))
+    )
 
 
 def extract_trip(
@@ -409,6 +417,20 @@ _ROUTE_SCHEMA = {
 }
 
 
+def _relative_departure(ex: dict, request: str) -> dict:
+    """ "Tomorrow", "next Monday", "kal": the departure worked out in Python wins over
+    the model's. It also fills a date the model missed, when the route is complete."""
+    when = trip.parse_depart(request, trip.today())
+    if when is None or ex.get("date_from") == when.isoformat():
+        return ex
+    if ex.get("status") == "need_info":
+        if not (_IATA.match(str(ex.get("origin") or "")) and _IATA.match(str(ex.get("destination") or ""))):
+            return ex
+        ex = {**ex, "status": "ok", "message": ""}
+    log.info("departure from the text: %s (model: %s)", when, ex.get("date_from") or "-")
+    return {**ex, "date_from": when.isoformat()}
+
+
 def apply_trip(ex: dict, request: str, overrides: dict | None = None) -> dict:
     """Settle the trip: the model's reading, then return phrases worked out in
     Python (trip.parse_hints: they win on dates), then fields the traveller set
@@ -417,6 +439,7 @@ def apply_trip(ex: dict, request: str, overrides: dict | None = None) -> dict:
     Adds ex["trip"] (Trip.to_json()) and keeps ex["return_from"] in step, or sets
     status need_info with ex["need_return"] = True when a round trip's return
     day can't be told (Slack then offers One-way / +2d / +3d / Pick date)."""
+    ex = _relative_departure(ex, request)
     if ex.get("status") == "need_info" or not _DATE.match(str(ex.get("date_from") or "")):
         return ex
     raw = {

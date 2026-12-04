@@ -205,7 +205,7 @@ def _item_blocks(item: LeakItem, cfg: OpsSettings) -> list[dict]:
                 "type": "button",
                 "action_id": OPEN_ACTION,
                 "text": {"type": "plain_text", "text": "Open booking"},
-                "url": f"{cfg.dashboard_url.rstrip('/')}/?booking={item.legacy_booking_id}",
+                "url": f"{cfg.dashboard_url.rstrip('/')}/dashboard?booking={item.legacy_booking_id}",
             }
         )
     return [

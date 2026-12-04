@@ -205,6 +205,7 @@ _BACK_DAY = re.compile(
     rf"\b{_BACK}\s+(?:on\s+)?(?:the\s+)?(\d{{1,2}})(?:st|nd|rd|th)?(?:\s+(?:of\s+)?{_MONTH_RE})?\b", re.I
 )
 _BACK_MONTH_FIRST = re.compile(rf"\b{_BACK}\s+(?:on\s+)?{_MONTH_RE}\s+(\d{{1,2}})(?:st|nd|rd|th)?\b", re.I)
+_BACK_NEXT_DAY = re.compile(rf"\b{_BACK}\s+(?:on\s+)?(?:the\s+)?(?:next|following)\s+day\b", re.I)
 _BACK_WEEKDAY = re.compile(rf"\b{_BACK}\s+(?:on\s+)?(?:next\s+)?(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b", re.I)
 _BACK_TIME = re.compile(rf"\b{_BACK}\b[^.;]*?{_TIME_RE}", re.I)
 
@@ -251,6 +252,8 @@ def parse_hints(text: str, depart: date | None) -> dict:
             ret = depart + timedelta(days=int(m.group(1)) * (7 if m.group(2).lower() == "w" else 1))
         elif _SAME_DAY.search(t):
             ret = depart
+        elif _BACK_NEXT_DAY.search(t):
+            ret = depart + timedelta(days=1)
         elif m := _BACK_MONTH_FIRST.search(t):
             ret = _day_on_or_after(depart, int(m.group(2)), _MONTHS[m.group(1).lower()[:3]])
         elif m := _BACK_DAY.search(t):
@@ -274,3 +277,105 @@ def parse_hints(text: str, depart: date | None) -> dict:
     elif round_asked or re.search(rf"\b{_BACK}\b", t, re.I):
         out |= {"trip_type": ROUND_TRIP, "ambiguous": True}
     return out
+
+
+# ---------------------------------------------------------------------------
+# Departure day in free text: "tomorrow", "next day", "next Monday", "in 3 days",
+# "kal", "parso", "agle somvar", "कल". Worked out from today (IST), because the
+# weekday arithmetic is where a model slips. Found → it wins over the model's date.
+# ---------------------------------------------------------------------------
+
+_DAY_NAMES = (
+    ("monday", "mon", "somvar", "somwar", "सोमवार"),
+    ("tuesday", "tue", "tues", "mangalvar", "mangalwar", "मंगलवार"),
+    ("wednesday", "wed", "budhvar", "budhwar", "बुधवार"),
+    (
+        "thursday",
+        "thu",
+        "thur",
+        "thurs",
+        "guruvar",
+        "guruwar",
+        "brihaspativar",
+        "veervar",
+        "गुरुवार",
+        "बृहस्पतिवार",
+    ),
+    ("friday", "fri", "shukravar", "shukrawar", "शुक्रवार"),
+    ("saturday", "sat", "shanivar", "shaniwar", "शनिवार"),
+    ("sunday", "sun", "ravivar", "raviwar", "रविवार", "इतवार"),
+)
+_DAY_INDEX = {name: i for i, names in enumerate(_DAY_NAMES) for name in names}
+_DAY_ALT = "|".join(sorted(_DAY_INDEX, key=len, reverse=True))
+# \b does not work around Devanagari marks, so words are bounded by "not a letter".
+_L, _R = r"(?<![^\W\d_])", r"(?![^\W\d_])"
+_WEEKDAY = re.compile(
+    rf"{_L}(?:(next|this|coming|upcoming|on|agle|agla|is|iss|अगले|इस)\s+)?({_DAY_ALT}){_R}"
+    rf"(?:\s+(next\s+week|agle\s+hafte|अगले\s+हफ्ते))?",
+    re.I,
+)
+_NEXT_WEEK_FIRST = re.compile(rf"{_L}next\s+week\s+(?:on\s+)?({_DAY_ALT}){_R}", re.I)
+_RELATIVE = (
+    (
+        re.compile(
+            rf"{_L}(?:(?:the\s+)?day\s+after\s+(?:tomorrow|tomorow|tommorow|tmrw|tmr)|parso|parson|parsoon|परसों){_R}",
+            re.I,
+        ),
+        2,
+    ),
+    (
+        re.compile(
+            rf"{_L}(?:tomorrow|tomorow|tommorow|tommorrow|tmrw|tmrow|tmr|(?:the\s+)?next\s+day|kal|कल){_R}",
+            re.I,
+        ),
+        1,
+    ),
+    (re.compile(rf"{_L}(?:today|tonight|aaj|आज){_R}", re.I), 0),
+)
+_IN_N_DAYS = re.compile(
+    rf"\b(?:in|after)\s+{_NUM}\s+(day|week)s?\b|\b{_NUM}\s+(day|week)s?\s+from\s+(?:now|today)\b", re.I
+)
+# A date written out ("15 Dec", "Dec 15", "15th", "2026-12-15", "15/12"): the model reads those.
+_ABSOLUTE = re.compile(
+    rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH_RE}\b|\b{_MONTH_RE}\s+\d{{1,2}}\b"
+    r"|\b\d{1,2}(?:st|nd|rd|th)\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[/.-]\d{1,2}\b",
+    re.I,
+)
+# The return clause ("back next Friday", "return in 3 days", "+3d", "3 nights") is not the departure.
+_RETURN_CLAUSE = re.compile(
+    rf"(?:\b{_BACK}\b|\bwapas\b|\bvapas\b|वापस)[^,.;\n]*|{_PLUS.pattern}|{_DAYS_LATER.pattern}", re.I
+)
+
+
+def parse_depart(text: str, today_: date) -> date | None:
+    """The departure day a relative phrase names, or None (none, or more than one).
+
+    Weekdays mean the next one after today ("next Monday" said on a Wednesday is in
+    5 days; said on a Monday, in 7); "Monday next week" is the Monday of the
+    following calendar week. Not used when the text also writes out a date."""
+    t = _RETURN_CLAUSE.sub(" ", text or "")
+    if _ABSOLUTE.search(t):
+        return None
+    found: set[date] = set()
+    for rx, days in _RELATIVE:
+        if rx.search(t):
+            found.add(today_ + timedelta(days=days))
+            t = rx.sub(" ", t)  # "day after tomorrow" is not also "tomorrow"
+    if m := _IN_N_DAYS.search(t):
+        num, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        found.add(today_ + timedelta(days=_n(num) * (7 if unit.lower() == "week" else 1)))
+    for m in _NEXT_WEEK_FIRST.finditer(t):
+        found.add(_in_next_week(today_, _DAY_INDEX[m.group(1).lower()]))
+    t = _NEXT_WEEK_FIRST.sub(" ", t)
+    for m in _WEEKDAY.finditer(t):
+        want = _DAY_INDEX[m.group(2).lower()]
+        if m.group(3):
+            found.add(_in_next_week(today_, want))
+        else:
+            found.add(today_ + timedelta(days=(want - today_.weekday()) % 7 or 7))
+    return found.pop() if len(found) == 1 else None
+
+
+def _in_next_week(today_: date, weekday: int) -> date:
+    monday = today_ + timedelta(days=7 - today_.weekday())
+    return monday + timedelta(days=weekday)

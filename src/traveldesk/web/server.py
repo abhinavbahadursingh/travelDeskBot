@@ -30,6 +30,8 @@ Admin panel (sign in, then send header X-Admin-Session; see web/admin.py, admin_
   DELETE /api/admin/travellers/<id>
   GET|PUT|DELETE /api/admin/draft       autosaved Add-traveller form {id, values}
 
+Trip planner (Plan a trip): /api/plan…, see web/plan_api.py.
+
 A 409 with `needs` means passenger details are missing: `needs.fields` is the form
 to show; send the typed values back as `details`. A 422 has `field_errors`.
 
@@ -53,7 +55,8 @@ from urllib.parse import parse_qs
 
 from traveldesk import timing
 from traveldesk.booking import trip
-from traveldesk.web import admin, admin_auth, admin_drafts, booking, user_auth
+from traveldesk.plan import service as plan_service
+from traveldesk.web import admin, admin_auth, admin_drafts, booking, plan_api, user_auth
 from traveldesk.web.searches import FOLLOW_UP_STATUSES, SearchStore, follow_up_text
 
 log = logging.getLogger("traveldesk.web")
@@ -91,6 +94,7 @@ class Api:
             ("GET", _ADMIN_ONE, self.admin_get),
             ("PUT", _ADMIN_ONE, self.admin_update),
             ("DELETE", _ADMIN_ONE, self.admin_delete),
+            *plan_api.routes(),
         ]
 
     def handle(self, method: str, path: str, body: dict, headers=None) -> Response:
@@ -106,7 +110,9 @@ class Api:
                     who = None
                     if path.startswith("/api/admin/") and path != "/api/admin/login":
                         who = admin_auth.require(headers)
-                    if path.startswith("/api/book/") and path not in _OPEN_BOOK_PATHS:
+                    if (path.startswith("/api/book/") and path not in _OPEN_BOOK_PATHS) or (
+                        path == "/api/plan" or path.startswith("/api/plan/")
+                    ):
                         body = _as_signed_in(body, headers)
                     result = fn(match, body)
                     if who and fn == self.admin_create:
@@ -319,8 +325,39 @@ def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(data)
 
+        def _stream_plan(self, trip_id: str, query: str) -> None:
+            """SSE for one trip (plan_api.stream). Signed in like every /api/plan call."""
+            q = {k: v[0] for k, v in parse_qs(query).items()}
+            try:
+                body = _as_signed_in(q, self.headers)
+                plan_service.view(trip_id, body.get("user"))  # 404 for an unknown trip
+            except booking.BookingError as e:
+                return self._send(e.status, {"error": e.message, **e.extra})
+            try:
+                after = int(self.headers.get("Last-Event-ID") or q.get("after") or 0)
+            except ValueError:
+                after = 0
+            self._status = 200
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+
+            def write(chunk: str) -> None:
+                self.wfile.write(chunk.encode())
+                self.wfile.flush()
+
+            try:
+                plan_api.stream(trip_id, after, q.get("follow") in ("1", "true"), write)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the page went away
+            self.close_connection = True
+
         def _dispatch(self, method: str) -> None:
             path, _, query = self.path.partition("?")
+            if method == "GET" and (m := plan_api.STREAM.match(path)):
+                return self._stream_plan(m.group(1), query)
             body: dict = {}
             if method == "GET":  # ?user=… on GET routes
                 body = {k: v[0] for k, v in parse_qs(query).items()}
@@ -379,7 +416,9 @@ def main() -> None:
     port = int(os.environ.get("TRAVELDESK_WEB_PORT", "8787"))
     timing.setup_file_log()
     server = ThreadingHTTPServer((host, port), make_handler(Api()))
-    log.info("TravelDesk web service on http://%s:%d", host, port)
+    server.daemon_threads = True  # open plan streams never hold up shutdown
+    plan_service.start_watcher()  # held trips: price re-checks; queued stays: booking
+    log.info("Wayvik web service on http://%s:%d", host, port)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

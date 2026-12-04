@@ -4,6 +4,8 @@ Base: config.LETSFG_API_BASE (https://letsfg.co/developers/api/v1)
   POST /flights/search
   POST /flights/book
   GET  /flights/bookings/{booking_id}
+  POST /hotels/destinations, /hotels/search, /hotels/book;  GET /hotels/booking/{job}
+       (used by the trip planner, traveldesk.plan)
 
 /agents/register and /agents/connect-payment are deliberately not called:
 both open or fund a billing account and must be done by a human.
@@ -32,6 +34,8 @@ def _op_name(method: str, path: str) -> str:
         return "book"
     if path.startswith("/flights/bookings/"):
         return "get_booking"
+    if path.startswith("/hotels/"):
+        return "hotel_" + path.split("/")[2]  # hotel_destinations / _search / _book / _booking
     return f"{method} {path}"
 
 
@@ -151,7 +155,7 @@ def search_flights(
         timing.mark("first_results")
     except RestError as e:
         # http_status: a 402/429 here pauses the extra one-way searches for round trips.
-        return {**_error_result(e, phase="search"), "http_status": e.status_code}
+        return {**_search_error(e), "http_status": e.status_code}
     search_id = data.get("search_id") or data.get("id")
     offers = data.get("offers") or []
     if not search_id:
@@ -484,8 +488,33 @@ def passport_required_for_everyone(message) -> bool:
     return bool(_PASSPORT_EVERYONE_RE.search(str(message or "")))
 
 
+def _search_error(e: RestError) -> dict:
+    """A failed /flights/search. A search has no offer yet, so it is never a price
+    change or an expired offer (the booking mapping below would say so for a 402
+    whose text mentions pricing, or any 409)."""
+    if e.status_code in (402, 429):
+        log.warning("LetsFG search refused (HTTP %s): %s", e.status_code, e.text[:300])
+        said = f" LetsFG says: {e.text}" if e.text else ""
+        return {
+            "status": "failed",
+            "allowance": True,
+            "message": (
+                f"LetsFG isn't taking searches on this account right now (HTTP {e.status_code}). "
+                f"Nothing was booked.{said}"
+            )[:500],
+        }
+    if e.status_code == 401:
+        return {
+            "status": "setup_required",
+            "message": "LetsFG rejected the API key (401). Check LETSFG_API_KEY.",
+        }
+    return {"status": "failed", "message": f"LetsFG search failed ({e.status_code} {e.code}): {e.text}"[:400]}
+
+
 def _error_result(e: RestError, *, phase: str) -> dict:
     code = e.code
+    # The machine-readable code only: `detail` may be a sentence ("…pricing…").
+    error_code = str(e.body.get("error") or "")
     missing = parse_missing_fields(e.body)
     if e.status_code in (400, 422) and (missing or code == "need_info"):
         return {
@@ -510,9 +539,9 @@ def _error_result(e: RestError, *, phase: str) -> dict:
             "message": e.text
             or "The payment was declined 5 times for this booking attempt. Nothing was charged.",
         }
-    if e.status_code == 409 or "price" in code.lower():
+    if e.status_code == 409 or "price" in error_code.lower():
         return {"status": "failed", "price_changed": True, "message": "The fare's price changed on LetsFG."}
-    if e.status_code == 410 or "expired" in code.lower():
+    if e.status_code == 410 or "expired" in error_code.lower():
         return {
             "status": "failed",
             "offer_expired": True,
@@ -550,3 +579,102 @@ def _error_result(e: RestError, *, phase: str) -> dict:
         }
     msg = e.text or str(e)
     return {"status": "failed", "message": f"LetsFG {phase} failed ({e.status_code} {code}): {msg}"[:400]}
+
+
+# --- Hotels (trip planner) -------------------------------------------------
+# A hotel and a flight for the same traveller are never sold within 24 hours of
+# each other (409 package_blocked, `available_from`): the planner books the
+# flight first and the stay once LetsFG allows it.
+
+
+def hotel_city(name: str) -> dict | None:
+    """{"city_id", "city_name"} for a place name, or None. Free (not a search)."""
+    try:
+        data = _request("POST", "/hotels/destinations", json_body={"text": name}, retries=1)
+    except RestError as e:
+        log.warning("LetsFG hotel city lookup failed (%s): %s", e.status_code, e.text[:200])
+        return None
+    for r in data.get("results") or []:
+        if isinstance(r, dict) and r.get("Id") is not None:
+            return {"city_id": int(r["Id"]), "city_name": str(r.get("Name") or name)}
+    return None
+
+
+def search_hotels(
+    city: dict,
+    check_in: str,
+    check_out: str,
+    *,
+    adults: int = 1,
+    near: str | None = None,
+    max_total_price: float | None = None,
+    limit: int = 30,
+) -> dict:
+    """{"status": "ok", "hotels", "currency", "searched_at"} or {"status": "failed", "message"}.
+    Prices are in config.CURRENCY, for the whole stay."""
+    body: dict[str, Any] = {
+        **city,
+        "check_in": check_in,
+        "check_out": check_out,
+        "adults": max(1, adults),
+        "nationality": "IN",
+        "currency": config.CURRENCY,
+        "limit": limit,
+        "with_images": True,
+    }
+    if near:
+        body["near"] = near
+    if max_total_price:
+        body["max_total_price"] = max_total_price
+    try:
+        data = _request("POST", "/hotels/search", json_body=body, retries=1)
+    except RestError as e:
+        return _search_error(e)
+    return {
+        "status": "ok",
+        "hotels": [h for h in data.get("hotels") or [] if isinstance(h, dict)],
+        "currency": data.get("currency") or config.CURRENCY,
+        "searched_at": int(time.time()),
+        "caveats": data.get("caveats") or [],
+    }
+
+
+def book_hotel(body: dict) -> dict:
+    """POST /hotels/book. {"status": "started", "job_id", ...} or a refusal:
+    {"status": "blocked", "available_from"} (24-hour rule), {"status": "price_changed",
+    "change"}, {"status": "failed", "message"}. Retried safely (idempotency_key)."""
+    try:
+        data = _request("POST", "/hotels/book", json_body=body, retries=1)
+    except RestError as e:
+        detail = e.body.get("detail") if isinstance(e.body.get("detail"), dict) else {}
+        merged = {**e.body, **detail}
+        code = str(merged.get("error") or merged.get("code") or "")
+        if e.status_code == 409 and ("package" in code or merged.get("code") == "one_service_per_visit"):
+            return {
+                "status": "blocked",
+                "available_from": merged.get("available_from"),
+                "message": str(merged.get("message") or "")[:300],
+            }
+        if e.status_code == 409 and "price_changed" in code:
+            return {"status": "price_changed", "change": merged.get("change") or {}, "message": e.text[:300]}
+        return {
+            "status": "failed",
+            "message": f"LetsFG hotel booking refused ({e.status_code} {code}): {e.text}"[:400],
+        }
+    return {
+        "status": "started",
+        "job_id": data.get("booking_job_id"),
+        "booking_id": data.get("booking_id"),
+        "held": data.get("held"),
+    }
+
+
+def get_hotel_booking(job_id: str) -> dict:
+    """status: in_progress | succeeded | failed | attention (the last three are final)."""
+    try:
+        data = _request("GET", f"/hotels/booking/{job_id}", retries=1)
+    except RestError as e:
+        if e.status_code in (0, 429, 502, 503, 504):
+            return {"status": "in_progress", "transient": True}
+        return {"status": "attention", "error": e.text or str(e)}
+    return data

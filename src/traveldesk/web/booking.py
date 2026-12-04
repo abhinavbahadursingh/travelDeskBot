@@ -387,9 +387,11 @@ def confirm_on_web(row_id: int, user: str, details: dict | None = None, slack_cl
             "Press Confirm on the Slack card to re-check the price, or search again.",
         )
     saved = _ready_to_book(user, require_traveller(user), json.loads(row["details"] or "{}"), details)
-    if not db.confirm_from_web(row_id, user):
+    # A web-only booking re-priced at book time comes back here ("Continue?"): it stays web only.
+    via = db.WEB_ONLY if row.get("confirmed_via") == db.WEB_ONLY else "web"
+    if not db.confirm_from_web(row_id, user, via=via):
         raise BookingError(409, "It changed meanwhile. Refresh and try again.")
-    if saved:
+    if saved and via != db.WEB_ONLY:  # web only: nothing goes to the traveller's Slack
         _note(row, ":lock: Passenger details saved securely on the travel desk website.", slack_client)
     log.info("web request #%s confirmed on the web page by %s", row_id, user)
     return {"booking_id": row_id, "status": db.WEB_CONFIRMED}

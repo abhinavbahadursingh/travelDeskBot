@@ -372,7 +372,7 @@ def test_charged_no_ticket_bucket(ops_session):
     assert blocks[1]["text"]["text"] == "*1. Charged, no ticket* (1)"
     [actions] = [b for b in blocks if b["type"] == "actions"]
     assert [e["action_id"] for e in actions["elements"]] == [RESOLVE_ACTION, OPEN_ACTION]
-    assert actions["elements"][1]["url"] == "http://mini:5173/?booking=41"
+    assert actions["elements"][1]["url"] == "http://mini:5173/dashboard?booking=41"
 
 
 def test_charged_no_ticket_clears_once_ticketed_or_void(ops_session):

@@ -106,6 +106,17 @@ HEARTBEAT_SECONDS = int(_opt("HEARTBEAT_SECONDS", "300"))
 # Web /book searches that can run at once (each mostly waits on LetsFG); more queue.
 SEARCH_WORKERS = max(1, int(_opt("SEARCH_WORKERS", "16")))
 
+# Trip planner (/plan, traveldesk.plan).
+# How often a held trip's flight price is searched again (each check is one LetsFG search).
+PLAN_WATCH_HOURS = float(_opt("PLAN_WATCH_HOURS", "6"))
+# A re-check must be at least this much cheaper (INR) before the traveller is told.
+PLAN_DROP_MIN_INR = float(_opt("PLAN_DROP_MIN_INR", "300"))
+# LetsFG sells a traveller a flight and a stay at least 24 hours apart: the stay is booked this
+# long after the flight is ticketed (or when LetsFG's `available_from` says).
+PLAN_HOTEL_GAP_HOURS = float(_opt("PLAN_HOTEL_GAP_HOURS", "24"))
+# Seconds each planning step (flights, stays, destination) may take before it is reported as failed.
+PLAN_STEP_TIMEOUT = float(_opt("PLAN_STEP_TIMEOUT", "150"))
+
 # A relative DATABASE_PATH is relative to the project root.
 DATABASE_PATH = str(BASE / _opt("DATABASE_PATH", "traveldesk.db"))
 

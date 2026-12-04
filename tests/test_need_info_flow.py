@@ -475,14 +475,66 @@ def test_expired_offer_on_first_confirm_triggers_reprice(traveller, client, thre
     assert not any("Not booked" in t for t in texts(client))
 
 
-def test_expired_offer_web_only_is_not_repriced(traveller, client, threads):
+@pytest.mark.parametrize("flag", ["offer_expired", "price_changed"])
+def test_web_only_fare_change_is_repriced_for_the_page(traveller, client, threads, flag):
+    """No dead end on the web: the fare is re-checked and the page asks "Continue?"."""
     rid, _ = db.new_request(traveller, "DEL to BOM", "claude")
     quiet = bot_app._QuietForTraveller(client, traveller)
     bot_app._handle_book_result(
+        quiet, rid, traveller, None, picked(domestic=True), {"status": "failed", flag: True, "message": "x"}
+    )
+    assert threads[0][0] is bot_app.reprice_for_web
+    assert db.get(rid)["status"] == "confirmed"  # still moving: the page keeps polling
+    assert texts(client) == []  # nothing to the traveller's Slack
+
+
+def test_web_only_two_ticket_leg_is_not_repriced(traveller, client, threads):
+    rid, _ = db.new_request(traveller, "DEL to BOM", "claude")
+    db.update(rid, pair_id=rid + 1)
+    quiet = bot_app._QuietForTraveller(client, traveller)
+    bot_app._handle_book_result(
         quiet, rid, traveller, None, picked(domestic=True),
-        {"status": "failed", "offer_expired": True, "message": "expired"},
+        {"status": "failed", "price_changed": True, "message": "x"},
     )  # fmt: skip
     assert threads == [] and db.get(rid)["status"] == "failed"
+
+
+def _web_row(traveller):
+    rid, _ = db.new_request(traveller, "DEL to BOM", "claude")
+    db.update(rid, status="confirmed", confirmed_via=db.WEB_ONLY, details=picked(domestic=True))
+    return rid
+
+
+def test_reprice_for_web_puts_the_new_fare_up_for_continue(traveller, monkeypatch):
+    rid = _web_row(traveller)
+    _search(monkeypatch, offer("OFF-NEW", "2026-12-05T07:10:00", 5600))
+    bot_app.reprice_for_web(rid, picked(domestic=True), {"price_changed": True})
+    row = db.get(rid)
+    d = json.loads(row["details"])
+    assert row["status"] == "awaiting_confirm" and row["price"] == 5600
+    assert row["confirmed_via"] == db.WEB_ONLY  # same row, still web only
+    assert d["reprice"] == {"old": 5200.0, "new": 5600, "currency": "INR"}
+    assert d["offer_id"] == "OFF-NEW" and d["search_id"] == "S2"  # never the old offer id
+
+
+def test_reprice_for_web_when_flight_gone_marks_offer_gone(traveller, monkeypatch):
+    rid = _web_row(traveller)
+    _search(monkeypatch, offer("OFF-X", "2026-12-05T11:00:00", 4000, "6E", "201"))
+    bot_app.reprice_for_web(rid, picked(domestic=True), {"offer_expired": True})
+    row = db.get(rid)
+    d = json.loads(row["details"])
+    assert row["status"] == "expired" and d["offer_gone"] is True
+    assert "no longer available" in d["message"]
+
+
+def test_reprice_for_web_search_failure_is_not_offer_gone(traveller, monkeypatch):
+    rid = _web_row(traveller)
+    monkeypatch.setattr(
+        bot_app.letsfg_rest, "search_flights", lambda *a, **k: {"status": "failed", "message": "allowance"}
+    )
+    bot_app.reprice_for_web(rid, picked(domestic=True), {"price_changed": True})
+    row = db.get(rid)
+    assert row["status"] == "failed" and "offer_gone" not in json.loads(row["details"])
 
 
 def _search(monkeypatch, *offers):

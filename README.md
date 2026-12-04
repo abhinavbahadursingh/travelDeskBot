@@ -100,7 +100,7 @@ cp travellers.example.json travellers.json   # add your team
 alembic upgrade head                         # ops_* tables
 
 python -m traveldesk                         # Slack bot
-python -m traveldesk.web                     # /book + admin API on 127.0.0.1:8787
+python -m traveldesk.web                     # /book, /plan (POST /api/plan) + admin API on 127.0.0.1:8787
 python -m traveldesk.ops.scheduler           # watchdog, digest, group polling
 ```
 
@@ -383,7 +383,7 @@ One Block Kit post to `OPS_SLACK_CHANNEL`. Each booking lands in at most one buc
 
 Buckets appear in that order and are numbered as shown. Each item is one line (route, date, PNR, traveller, fare — problem) with **[Mark resolved]**
 (hides it from later digests; event `leak_resolved`) and **[Open booking]** (opens the dashboard
-at `/?booking=<id>`; only for bookings the bot made, and only if `DASHBOARD_URL` is set).
+at `/dashboard?booking=<id>`; only for bookings the bot made, and only if `DASHBOARD_URL` is set).
 Empty buckets are skipped; nothing at all → "All clear". Posted once per IST day; if Slack
 fails, the next run posts it. Long buckets are cut to fit Slack's 50-block limit with a
 "+N more" line.

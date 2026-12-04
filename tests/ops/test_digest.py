@@ -183,7 +183,7 @@ def test_message_skips_empty_buckets_and_has_buttons(ops_session):
     actions = [b for b in blocks if b["type"] == "actions"]
     [resolve, open_] = actions[0]["elements"]
     assert (resolve["action_id"], resolve["value"]) == (RESOLVE_ACTION, f"unbilled:{bid}")
-    assert (open_["action_id"], open_["url"]) == (OPEN_ACTION, "http://mini:5173/?booking=28")
+    assert (open_["action_id"], open_["url"]) == (OPEN_ACTION, "http://mini:5173/dashboard?booking=28")
 
 
 def test_no_open_button_without_dashboard_or_legacy_row(ops_session):

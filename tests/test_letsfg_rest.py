@@ -542,3 +542,38 @@ def test_middle_name_and_gender_x_are_sent_the_iata_way():
     assert p["given_name"] == "Raj Kumar" and p["family_name"] == "Gupta"
     assert "middle_name" not in p
     assert p["gender"] == "x"
+
+
+# --- a search is never a "price changed" ---------------------------------------------------
+
+
+@pytest.mark.parametrize("status", [402, 429])
+def test_search_allowance_is_not_a_price_change(api, status):
+    """LetsFG's 402 body is a sentence about paying per search. It used to be read as a
+    fare price change ("The fare's price changed on LetsFG.") before any offer existed."""
+    api(
+        {
+            ("POST", "/flights/search"): [
+                (status, {"detail": "Free searches used up. Searches are now priced at $0.01."})
+            ]
+            * 2
+        }
+    )
+    out = letsfg_rest.search_flights("DEL", "PAT", "2026-12-04")
+    assert out["status"] == "failed" and out["allowance"] is True and out["http_status"] == status
+    assert not out.get("price_changed") and not out.get("offer_expired")
+    assert "price changed" not in out["message"]
+
+
+def test_search_409_is_not_a_price_change(api):
+    api({("POST", "/flights/search"): [(409, {"error": "search_in_progress"})]})
+    out = letsfg_rest.search_flights("DEL", "PAT", "2026-12-04")
+    assert out["status"] == "failed" and not out.get("price_changed")
+    assert "search_in_progress" in out["message"]
+
+
+def test_book_detail_text_mentioning_price_is_not_a_price_change():
+    e = letsfg_rest.RestError(400, {"detail": "max_price must be a number"})
+    assert not letsfg_rest._error_result(e, phase="book").get("price_changed")
+    e = letsfg_rest.RestError(400, {"error": "price_changed"})
+    assert letsfg_rest._error_result(e, phase="book").get("price_changed") is True

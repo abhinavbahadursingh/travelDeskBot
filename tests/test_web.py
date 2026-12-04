@@ -362,6 +362,16 @@ def details_ok(monkeypatch):
     monkeypatch.setattr(passenger, "form", lambda profile, picked: None)
 
 
+def test_continue_after_a_reprice_stays_web_only(details_ok):
+    """ "Fare updated … Continue?" confirms the same web-only row; it never goes to Slack."""
+    rid = awaiting_row()
+    db.update(rid, confirmed_via=db.WEB_ONLY)
+    web_booking.confirm_on_web(rid, USER)
+    r = db.get(rid)
+    assert r["status"] == "web_confirmed" and r["confirmed_via"] == db.WEB_ONLY
+    db.update(rid, status="cancelled")
+
+
 def test_web_confirm_marks_the_row_for_the_bot(details_ok):
     rid = awaiting_row()
     assert web_booking.confirm_on_web(rid, USER) == {"booking_id": rid, "status": "web_confirmed"}
