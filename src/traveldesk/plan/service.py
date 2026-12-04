@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta
 from traveldesk import config
 from traveldesk.booking import traveller_profile, trip
 from traveldesk.clients import letsfg_rest
-from traveldesk.plan import checks, costs, itinerary, steps, store
+from traveldesk.plan import checks, costs, events, itinerary, steps, store
 from traveldesk.plan import understand as und
 from traveldesk.storage import db
 from traveldesk.web import booking as web_booking
@@ -395,7 +395,7 @@ _COST_FACTS = ("origin", "dates", "pax", "budget", "trip_type", "budget_covers")
 
 def _heads_up(u: dict, cost: dict | None) -> list[str]:
     """What the traveller should know or confirm before booking, most important first."""
-    out = []
+    out = events.warnings(u)  # holidays and festivals: season risks go at the top
     if cost and cost.get("overBy"):
         fixes = "; ".join(f"{f['text']} (saves ₹{f['saves']:,})" for f in cost["fixes"])
         out.append(

@@ -23,6 +23,8 @@ dependencies = [
     "apscheduler>=3.10,<4",
     # airport → time zone (flight times outside India)
     "airportsdata>=20240316",
+    # public, optional and state holidays for festival warnings on a plan
+    "holidays>=0.83,<1",
 ]
 
 [project.optional-dependencies]

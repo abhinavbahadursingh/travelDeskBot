@@ -109,6 +109,7 @@ def run(u: dict, plan: dict) -> list[dict]:
         _arrival_departure(ctx),
         _travel_gaps(ctx),
         _pace(ctx),
+        _closed_days(ctx),
         _slack(ctx),
         _grounded(ctx),
         _prices_labelled(ctx),
@@ -125,7 +126,7 @@ def failed(results: list[dict]) -> list[dict]:
 # Checks a new layout of the days can fix (the planner re-lays them once).
 ITINERARY_CHECKS = {
     "trip_match", "must_dos", "needs", "times", "flight_times", "arrival_departure",
-    "travel_gaps", "pace", "slack", "grounded",
+    "travel_gaps", "pace", "slack", "grounded", "closed_days",
 }  # fmt: skip
 
 
@@ -376,6 +377,20 @@ def _pace(c: _Ctx) -> dict:
         if n > cap:
             bad.append(f"{d['date']}: {n} sights (pace {c.pace}: {cap})")
     return _check("pace", "feasibility", f"No day exceeds the {c.pace} pace", not bad, "; ".join(bad[:3]))
+
+
+def _closed_days(c: _Ctx) -> dict:
+    """No sight on a day its official page says it's shut (plan.sights)."""
+    from traveldesk.plan import sights
+
+    bad = []
+    for d, it in c.items():
+        if it.get("type") != "place":
+            continue
+        row = sights.find(it.get("title") or "")
+        if sights.closed_on(row, d.get("date") or ""):
+            bad.append(f"{d['date']}: {row['name']} is closed that day ({sights.timing_note(row)})")
+    return _check("closed_days", "feasibility", "No sight on its closed day", not bad, "; ".join(bad))
 
 
 def _slack(c: _Ctx) -> dict:

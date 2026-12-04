@@ -11,10 +11,18 @@ leave the hotel for the return flight (2 h domestic / 3 h abroad + the drive),
 and each place's drive from the hotel. plan.checks then verifies the layout;
 when it fails, the planner calls build() once more with the problems.
 
-TODO(v2, not built): opening hours, closed days and best visiting times. The
-places come from Wikipedia, which has none of these; see the OSM / hand-checked
-table research before adding them. Meals are never named after a restaurant
-for the same reason: we have no restaurant data.
+Closed days come from plan.sights, a hand-checked table with official sources:
+a place on it is never laid out on a closed day. Every other sight says "Check
+timings".
+
+TODO(v2, not built by decision, 2026-12-04): opening hours and named
+restaurants. Wikipedia (the places source) has neither, and OpenStreetMap is too
+thin to fill them in (within 8 km of the centre, Overpass, 4 Dec 2026):
+opening_hours on 8–17% of restaurants in Mumbai, Delhi, Bengaluru, Chennai,
+Goa and Jaipur (27% London, 3% of 31 in Port Blair); on 0–25% of sights and
+under 4% of places of worship. Restaurants tagged vegetarian: 304 Bengaluru,
+141 Delhi, 69 Mumbai, 35 Chennai, 20–37 Goa and Jaipur, 1 Port Blair. So meals
+stay unnamed ("Lunch near Colaba") and sights say "Check timings".
 """
 
 from __future__ import annotations
@@ -23,7 +31,7 @@ import json
 
 from traveldesk import config
 from traveldesk.agents import claude_agent as agent
-from traveldesk.plan import checks, steps
+from traveldesk.plan import checks, sights, steps
 
 KINDS = ("flight", "stay", "sight", "activity", "meal", "rest", "transfer", "free", "work")
 _STR = {"type": "string"}
@@ -106,6 +114,8 @@ Schedule rules:
   "step-free" or "wheelchair access: ask ahead" in the sub where it matters,
   and add rest.
 - Must-dos (must_dos) are hard: schedule every one, on a day whose weather suits it.
+- Closed days: never put a place on a date in its closed_on list. Where a place
+  has timings, keep its visit inside them.
 - Purpose: a work trip blocks the meetings and office hours as kind "work" and
   only puts sights before or after; a honeymoon starts late, with scenic
   slots and one special dinner (at the hotel or "near" an area); friends get
@@ -192,6 +202,8 @@ def build(
                 "index": i,
                 "name": p["name"],
                 "about": p["sub"],
+                "timings": sights.timing_note(sights.find(p["name"])),
+                "closed_on": [d for d in _trip_dates(u) if sights.closed_on(sights.find(p["name"]), d)],
                 "minutes_from_hotel": checks.travel_minutes(hotel, (p["lat"], p["lng"]))
                 if hotel and p.get("lat") is not None
                 else None,
@@ -226,10 +238,31 @@ def build(
     }
 
 
+def _trip_dates(u: dict) -> list[str]:
+    return checks._dates(u.get("start_date"), u.get("end_date"))
+
+
+def _with_timings(item: dict, ref: str, places: list[dict]) -> str:
+    """A sight's sub ends with its checked rule, or "Check timings" when we have none."""
+    sub = str(item.get("sub") or "")
+    if item.get("kind") not in ("sight",) or "timing" in sub.lower():
+        return sub
+    name = str(item.get("title") or "")
+    if ref.startswith("place:"):
+        try:
+            name = places[int(ref.split(":", 1)[1])]["name"]
+        except (ValueError, IndexError):
+            pass
+    row = sights.find(name) or sights.find(str(item.get("title") or ""))
+    note = "Check timings" if not row or row["status"] == "unverified" else ""
+    return f"{sub} · {note}" if sub and note else (sub or note)
+
+
 def _day(d: dict, chosen: dict | None, stay: dict | None, places: list[dict]) -> dict:
     items = []
     for it in d.get("items") or []:
         lat, lng = _point(str(it.get("ref") or ""), chosen, stay, places)
+        it = it | {"sub": _with_timings(it, str(it.get("ref") or ""), places)}
         minutes = it.get("minutes")
         items.append(
             {

@@ -40,6 +40,7 @@ SCHEMA = {
         "destination_lat": {"type": ["number", "null"]},
         "destination_lng": {"type": ["number", "null"]},
         "destination_country": _STR,
+        "destination_region": _STR,
         "start_date": _NSTR,
         "end_date": _NSTR,
         "pax": {"type": "integer"},
@@ -92,6 +93,7 @@ SCHEMA = {
         "destination_lat",
         "destination_lng",
         "destination_country",
+        "destination_region",
         "start_date",
         "end_date",
         "pax",
@@ -136,6 +138,9 @@ Rules:
   (Goa → 15.50, 73.83; Manali → 32.24, 77.19; Dubai → 25.20, 55.27), null when
   there's no destination. destination_country: its ISO 3166 two-letter code
   ("IN", "AE", "ID"), "" when there's no destination. Weather is looked up there.
+- destination_region: the state or region's ISO 3166-2 code without the country
+  part ("MH" Mumbai, "GA" Goa, "TN" Chennai, "AN" Port Blair, "DL" Delhi, "KA"
+  Bengaluru, "ENG" London), "" if unsure. State holidays are looked up with it.
 - Dates: start_date is the outbound day, end_date the last day (the return flight
   day on a round trip). "3 days in Goa" from the 16th is 16th–18th. A date
   without a year is its next one on or after today ("12 January" said in December
@@ -242,6 +247,8 @@ def _checked(ex: dict) -> dict:
         out["destination_lat"] = out["destination_lng"] = None
     country = str(out.get("destination_country") or "").strip().upper()
     out["destination_country"] = country if len(country) == 2 and country.isalpha() else ""
+    region = str(out.get("destination_region") or "").strip().upper()
+    out["destination_region"] = region if 1 < len(region) <= 3 and region.isalnum() else ""
     out["pax"] = max(1, min(int(out["pax"] or 1), 9))
     out["start_date"], out["end_date"] = _date(out["start_date"]), _date(out["end_date"])
     if out["start_date"] and (not out["end_date"] or out["end_date"] < out["start_date"]):
@@ -310,6 +317,7 @@ AFFECTS = {
     "destination_city": {"flights", "stays", "destination"},
     "destination_lat": {"destination"},
     "destination_lng": {"destination"},
+    "destination_region": set(),  # holiday warnings only
     "start_date": {"flights", "stays", "destination"},
     "end_date": {"flights", "stays", "destination"},
     "pax": {"flights", "stays"},

@@ -11,6 +11,7 @@ cryptography==50.0.2
 distro==1.9.0
 docstring-parser==0.18.0
 h11==0.16.0
+holidays==0.83
 httpcore==1.0.9
 httpx==0.28.1
 idna==3.20
@@ -21,6 +22,7 @@ pycparser==2.23
 pydantic==2.13.5
 pydantic-core==2.46.5
 pydantic-settings==2.16.3
+python-dateutil==4.0.0
 python-dotenv==1.2.4
 slack-bolt==1.30.0
 slack-sdk==3.47.0
@@ -28,4 +30,5 @@ sniffio==1.3.1
 sqlalchemy==2.1.9
 typing-extensions==4.16.0
 typing-inspection==0.4.2
+tzdata==2026.6
 tzlocal==5.4.5
