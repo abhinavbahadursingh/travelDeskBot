@@ -70,7 +70,7 @@ def _install_fakes() -> None:
             setattr(letsfg_rest, name, _offline)
 
     def find_offers(text: str, fields: dict) -> dict:
-        m = re.match(r"(.+?) to (.+?)(?: for (\d+) people)?$", text)
+        m = re.match(r"(.+?) to (.+?)(?: on \S+)?(?: returning \S+)?(?: for (\d+) people)?$", text)
         u = {"origin_city": m[1], "destination_city": m[2], "pax": int(m[3] or 1)}
         return plan_fixtures.find_offers(u)(text, fields)
 

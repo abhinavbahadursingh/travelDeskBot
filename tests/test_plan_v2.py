@@ -387,3 +387,11 @@ def test_the_ride_from_the_airport_may_start_at_landing():
     days = json.loads(json.dumps(GOOD))
     days[0]["items"].insert(1, it("08:25", "Cab to the hotel", kind="transfer", minutes=40))
     assert _by_id(checks.run(*_plan(days)))["arrival_departure"]["ok"] is True
+
+
+def test_the_flight_search_text_carries_the_dates():
+    """The search stops at "no departure date" when the text has none, before the
+    trip fields are applied: every planner search failed that way (3–4 Dec)."""
+    text, fields = steps.flight_request(reading(start_date=START, end_date=END, pax=2))
+    assert text == f"Mumbai to Goa on {START} returning {END} for 2 people"
+    assert fields["depart_date"] == START and fields["return_date"] == END

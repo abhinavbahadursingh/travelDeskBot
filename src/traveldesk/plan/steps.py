@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import statistics
+import threading
 from datetime import date, datetime, timedelta
 
 from traveldesk import config
@@ -32,7 +33,11 @@ class StepError(RuntimeError):
 def flight_request(u: dict) -> tuple[str, dict]:
     """The understood trip as a /book search: text + the page's trip fields."""
     people = f" for {u['pax']} people" if u["pax"] > 1 else ""
-    text = f"{u['origin_city']} to {u['destination_city']}{people}"
+    # The dates go in the text too: the search reads the text first and stops at
+    # "no departure date" before the trip fields below are applied (apply_trip).
+    when = f" on {u['start_date']}" if u.get("start_date") else ""
+    back = f" returning {u['end_date']}" if u["round_trip"] and u.get("end_date") else ""
+    text = f"{u['origin_city']} to {u['destination_city']}{when}{back}{people}"
     fields = {
         "trip_type": trip.ROUND_TRIP if u["round_trip"] else trip.ONE_WAY,
         "depart_date": u["start_date"],
@@ -49,7 +54,15 @@ def flight_request(u: dict) -> tuple[str, dict]:
 # a real source (e.g. an IRCTC partner API) is wired in.
 def flights(u: dict) -> dict:
     text, fields = flight_request(u)
-    result = searches.find_offers(text, fields)
+    try:
+        result = searches.find_offers(text, fields)
+    except Exception as e:
+        search_failed(f"{type(e).__name__}: {e}", text)
+        raise
+    if result.get("status") in ("need_info", "failed"):
+        search_failed(result.get("message") or result["status"], text)
+    elif result.get("status") == "ok":
+        search_ok()
     if result.get("status") != "ok":
         raise StepError(result.get("message") or "No flights found.")
     offers = result.get("offers") or []
@@ -104,6 +117,48 @@ def _leg(view: dict | None) -> dict | None:
     return {k: view.get(k) for k in ("origin", "destination", "dep", "arr", "stops", "duration")} | {
         "date": str(view.get("depart_at") or "")[:10] or None
     }
+
+
+# --- repeated search failures -------------------------------------------------------
+# A planner search that can't run (need_info, failed, an exception) is a fault,
+# unlike one that finds no flights. On 3–4 Dec every planner search failed with
+# "Departure date not specified" and nothing said so: now the third failure in a
+# row is logged as an error and posted once to OPS_SLACK_CHANNEL.
+
+FAIL_ALERT_AT = 3
+_fails = {"count": 0, "alerted": False}
+_fails_lock = threading.Lock()
+
+
+def search_failed(reason: str, request: str) -> None:
+    with _fails_lock:
+        _fails["count"] += 1
+        count, alert = _fails["count"], _fails["count"] >= FAIL_ALERT_AT and not _fails["alerted"]
+        if alert:
+            _fails["alerted"] = True
+    log.warning("planner flight search failed (%d in a row): %s · %r", count, reason, request)
+    if count >= FAIL_ALERT_AT:
+        log.error("planner flight searches failing: %d in a row, last: %s", count, reason)
+    if alert:
+        _ops_alert(f":rotating_light: Trip planner: {count} flight searches in a row failed. Last: {reason}")
+
+
+def search_ok() -> None:
+    with _fails_lock:
+        if _fails["alerted"]:
+            log.info("planner flight searches work again after %d failures", _fails["count"])
+        _fails["count"], _fails["alerted"] = 0, False
+
+
+def _ops_alert(text: str) -> None:
+    if not config.OPS_SLACK_CHANNEL:
+        return
+    try:
+        from traveldesk.web import slack_out
+
+        slack_out.client().chat_postMessage(channel=config.OPS_SLACK_CHANNEL, text=text)
+    except Exception as e:  # noqa: BLE001 — an alert must never break planning
+        log.warning("ops channel alert failed: %s", type(e).__name__)
 
 
 def flight_view(offer: dict, split: dict | None = None) -> dict:
