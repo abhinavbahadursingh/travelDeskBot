@@ -1,0 +1,46 @@
+{
+ "point": {
+  "name": "Mumbai",
+  "lat": 19.07283,
+  "lng": 72.88261,
+  "country": "India"
+ },
+ "weather": [],
+ "places": [
+  {
+   "name": "Mumbai",
+   "sub": "Capital of Maharashtra, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2b/Mumbai_Bandra-Worli_Sea_Link.jpg/500px-Mumbai_Bandra-Worli_Sea_Link.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 19.07611111,
+   "lng": 72.8775
+  },
+  {
+   "name": "National Stock Exchange of India",
+   "sub": "Indian stock exchange in Mumbai",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0f/IT7A2275_copy_%28cropped%29.jpg/500px-IT7A2275_copy_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 19.06027778,
+   "lng": 72.85972222
+  },
+  {
+   "name": "Chhatrapati Shivaji Maharaj International Airport",
+   "sub": "Airport serving Mumbai, Maharashtra, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8e/Chhatrapati_Shivaji_International_Airport_3.jpg/500px-Chhatrapati_Shivaji_International_Airport_3.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 19.08861111,
+   "lng": 72.86805556
+  },
+  {
+   "name": "K. J. Somaiya School of Engineering",
+   "sub": "College in Mumbai",
+   "photoUrl": null,
+   "lat": 19.0735,
+   "lng": 72.8995
+  },
+  {
+   "name": "Padmabhushan Vasantdada Patil Pratishthan's College of Engineering",
+   "sub": "College in Mumbai, India",
+   "photoUrl": null,
+   "lat": 19.050522,
+   "lng": 72.878392
+  }
+ ]
+}

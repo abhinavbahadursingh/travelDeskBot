@@ -1,0 +1,67 @@
+{
+ "point": {
+  "name": "Baku",
+  "lat": 40.37767,
+  "lng": 49.89201,
+  "country": "Azerbaijan"
+ },
+ "weather": [],
+ "places": [
+  {
+   "name": "Azadliq Square, Baku",
+   "sub": "Square in Baku, Azerbaijan",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/en/thumb/4/44/Baku_7.JPG/500px-Baku_7.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 40.3725,
+   "lng": 49.85333333
+  },
+  {
+   "name": "Azerbaijan University of Languages",
+   "sub": "University in Azerbaijan",
+   "photoUrl": null,
+   "lat": 40.395141,
+   "lng": 49.860335
+  },
+  {
+   "name": "2008 Abu Bakr Mosque Bombing (Baku)",
+   "sub": "Terrorist incident in Azerbaijan",
+   "photoUrl": null,
+   "lat": 40.385806,
+   "lng": 49.8505
+  },
+  {
+   "name": "Baku International Jazz Festival",
+   "sub": "Annual jazz event",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/83/Stamps_of_Azerbaijan%2C_2014-1143-souvenir_sheet.jpg/500px-Stamps_of_Azerbaijan%2C_2014-1143-souvenir_sheet.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 40.39527778,
+   "lng": 49.88222222
+  },
+  {
+   "name": "Azerbaijan Football Academy",
+   "sub": "",
+   "photoUrl": null,
+   "lat": 40.3783,
+   "lng": 49.8953
+  },
+  {
+   "name": "Empress Alexandra Russian Muslim Boarding School for Girls",
+   "sub": "Historic school in Baku",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/db/Q%C4%B1zlar_seminariyas%C4%B1.jpg/500px-Q%C4%B1zlar_seminariyas%C4%B1.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 40.3952,
+   "lng": 49.882
+  },
+  {
+   "name": "Church of the Immaculate Conception, Baku",
+   "sub": "Roman Catholic cathedral in Baku, Azerbaijan",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1e/M%C3%BCq%C9%99dd%C9%99s_Bakir%C9%99_M%C9%99ry%C9%99min_M%C9%99sum_Hamil%C9%99liyi_kils%C9%99si.jpg/500px-M%C3%BCq%C9%99dd%C9%99s_Bakir%C9%99_M%C9%99ry%C9%99min_M%C9%99sum_Hamil%C9%99liyi_kils%C9%99si.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 40.3798,
+   "lng": 49.8767
+  },
+  {
+   "name": "Heydar Aliyev Center",
+   "sub": "Building complex in Baku, Azerbaijan",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/en/thumb/d/d3/Heydar_Aliyev_Cultural_Center.jpg/500px-Heydar_Aliyev_Cultural_Center.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 40.39527778,
+   "lng": 49.86694444
+  }
+ ]
+}

@@ -1,0 +1,60 @@
+{
+ "point": {
+  "name": "Port Blair",
+  "lat": 11.66613,
+  "lng": 92.74635,
+  "country": "India"
+ },
+ "weather": [],
+ "places": [
+  {
+   "name": "Andaman and Nicobar Islands",
+   "sub": "Union territory of India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/The_Coral_Reef_at_the_Andaman_Islands.jpg/500px-The_Coral_Reef_at_the_Andaman_Islands.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 11.68,
+   "lng": 92.72
+  },
+  {
+   "name": "Port Blair",
+   "sub": "Capital city of the Andaman and Nicobar Islands, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9b/View_from_South_Point%2C_%28Port_Blair%2C_India%29.jpg/500px-View_from_South_Point%2C_%28Port_Blair%2C_India%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 11.66833333,
+   "lng": 92.73777778
+  },
+  {
+   "name": "Port Blair tehsil",
+   "sub": "Region of India",
+   "photoUrl": null,
+   "lat": 11.623,
+   "lng": 92.728
+  },
+  {
+   "name": "Veer Savarkar International Airport",
+   "sub": "Airport serving Port Blair, Andaman and Nicobar Islands, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/dc/Veer_Savarkar_International_Airport_%E2%80%93_New_Terminal.jpg/500px-Veer_Savarkar_International_Airport_%E2%80%93_New_Terminal.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 11.64111111,
+   "lng": 92.72972222
+  },
+  {
+   "name": "Mount Harriet National Park",
+   "sub": "National park in the Andaman Islands, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/79/Centaur_Oakblue_andamans_at_Mt_Harriet_National_Park.jpg/500px-Centaur_Oakblue_andamans_at_Mt_Harriet_National_Park.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 11.71638889,
+   "lng": 92.73388889
+  },
+  {
+   "name": "HMS Statesman",
+   "sub": "Submarine of the Royal Navy",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2e/HMS_Statesman.jpg/500px-HMS_Statesman.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 11.66666667,
+   "lng": 92.75
+  },
+  {
+   "name": "Lok Niwas, Port Blair",
+   "sub": "Residence of the Governor of Andamans & Nicobar Islands",
+   "photoUrl": null,
+   "lat": 11.665155,
+   "lng": 92.745005
+  }
+ ]
+}

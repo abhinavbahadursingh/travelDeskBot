@@ -1,0 +1,39 @@
+{
+ "point": {
+  "name": "Goa",
+  "lat": 15.5,
+  "lng": 73.83,
+  "country": "IN"
+ },
+ "weather": [
+  {
+   "date": "2026-12-19",
+   "hi": 34,
+   "lo": 20,
+   "code": 3
+  }
+ ],
+ "places": [
+  {
+   "name": "Panaji",
+   "sub": "Capital city of the Indian state of Goa",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d9/Panaji_City.JPG/500px-Panaji_City.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 15.49888889,
+   "lng": 73.82777778
+  },
+  {
+   "name": "Mandovi River",
+   "sub": "River in southwest India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/10/Panaji%2C_Goa%2C_India%2C_Sunset%2C_Mandovi_River.jpg/500px-Panaji%2C_Goa%2C_India%2C_Sunset%2C_Mandovi_River.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 15.49388889,
+   "lng": 73.81111111
+  },
+  {
+   "name": "Ponte Conde de Linhares",
+   "sub": "Bridge in Goa, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Ribandar_causeway.jpg/500px-Ribandar_causeway.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 15.50138889,
+   "lng": 73.84833333
+  }
+ ]
+}

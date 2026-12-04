@@ -1,0 +1,4 @@
+# Eval runs. Only the baseline (before.json, current code before v2) is kept in git;
+# rerun the others with tests/eval/plan_eval.py.
+*.json
+!before.json

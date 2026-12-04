@@ -1,0 +1,253 @@
+{
+ "source": "LetsFG hotel search saved by the planner, traveldesk.db trips.id=fj17PpjFp8zf",
+ "searched_at": 1796296430,
+ "city": {
+  "city_id": 119805,
+  "city_name": "Goa, Goa, India"
+ },
+ "check_in": "2026-12-05",
+ "check_out": "2026-12-06",
+ "adults": 2,
+ "currency": "INR",
+ "rates": [
+  {
+   "hotel": {
+    "hotel_code": 1085382,
+    "name": "Spazio Leisure Resort",
+    "stars": 3,
+    "address": "Near Starco Junction, Dmello Vaddo,",
+    "city": "Anjuna",
+    "country": "India",
+    "lat": 15.587565,
+    "lon": 73.741924,
+    "guest_rating": 4.4,
+    "review_count": 2336,
+    "chain": "Independent",
+    "amenities": [
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "laundry",
+     "outdoor",
+     "pool",
+     "restaurant",
+     "safety",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/5000000/4420000/4417200/4417166/e6bbb990_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Courtyard View Room,2 Twin Beds",
+    "board": "Breakfast",
+    "price": 4491.32,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 3,
+    "bed": "2 x Twin bed",
+    "session_id": "cf49ed58-5690-4360-86cd-f754d6e6c195",
+    "combination_id_v2": "21c2275fe008b154b1487a1684a82b7f"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1085375,
+    "name": "La Oasis by Meraden",
+    "stars": 3,
+    "address": "Flea Market Road, Near Football Ground, ",
+    "city": "Anjuna",
+    "country": "India",
+    "lat": 15.581158,
+    "lon": 73.747509,
+    "guest_rating": 4.4,
+    "review_count": 1057,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "shuttle",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/4000000/3450000/3440200/3440141/cc32320c_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Standard Room",
+    "board": "Room Only",
+    "price": 4819.21,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "session_id": "cf49ed58-5690-4360-86cd-f754d6e6c195",
+    "combination_id_v2": "6cc2e480957fb1995ace962941ba0827"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1032914,
+    "name": "Alcove Beach Resort",
+    "stars": 3,
+    "address": "Ozran Beach, Small VagatorAnjunaBardez 403509",
+    "city": "Bardez",
+    "country": "India",
+    "lat": 15.596169,
+    "lon": 73.734695,
+    "guest_rating": 4.3,
+    "review_count": 5856,
+    "chain": "",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pet_friendly",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://q-xx.bstatic.com/xdata/images/hotel/max500/186699235.jpg?k=ee4e0b17309322fb18973d6f29c751f211b5be3c99ca3c94f818a6deb02a4043&o="
+    ]
+   },
+   "offer": {
+    "room": "Standard Room",
+    "board": "Room Only",
+    "price": 5262.74,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "session_id": "cf49ed58-5690-4360-86cd-f754d6e6c195",
+    "combination_id_v2": "4631876e20ab480f22c080c6992cbac2"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1018877,
+    "name": "Casa Vagator",
+    "stars": 3,
+    "address": "House No. 594/4, Vozran, ",
+    "city": "Vagator",
+    "country": "India",
+    "lat": 15.60326,
+    "lon": 73.734612,
+    "guest_rating": 4.0,
+    "review_count": 554,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/5000000/4600000/4594500/4594477/240c5f9b_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Casa Favourite,1 Double Bed",
+    "board": "Breakfast",
+    "price": 7883.1,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 3,
+    "bed": "Double bed",
+    "session_id": "cf49ed58-5690-4360-86cd-f754d6e6c195",
+    "combination_id_v2": "8ce32a5a5f010c96d97c6c53439c0700"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1085402,
+    "name": "Resort Rio",
+    "stars": 5,
+    "address": "Near Baga Beach, Tambudki, Bardez, ",
+    "city": "Arpora",
+    "country": "India",
+    "lat": 15.564449,
+    "lon": 73.759314,
+    "guest_rating": 4.4,
+    "review_count": 10341,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/4000000/3260000/3258500/3258492/26ceec40_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Ultra Luxury Suite - Rio Wing,1 King Bed",
+    "board": "Breakfast",
+    "price": 13247.42,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 3,
+    "bed": "King bed",
+    "session_id": "cf49ed58-5690-4360-86cd-f754d6e6c195",
+    "combination_id_v2": "35efe641c2fac87956d35a9fa297b029"
+   }
+  }
+ ]
+}

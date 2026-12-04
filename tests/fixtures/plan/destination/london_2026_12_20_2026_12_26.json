@@ -1,0 +1,67 @@
+{
+ "point": {
+  "name": "London",
+  "lat": 51.50853,
+  "lng": -0.12574,
+  "country": "United Kingdom"
+ },
+ "weather": [],
+ "places": [
+  {
+   "name": "Benjamin Franklin House",
+   "sub": "London residence of Benjamin Franklin",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bc/Benjamin_Franklin_House%2C_36_Craven_Street%2C_London.jpg/500px-Benjamin_Franklin_House%2C_36_Craven_Street%2C_London.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 51.5075,
+   "lng": -0.125
+  },
+  {
+   "name": "British Optical Association",
+   "sub": "UK organisation",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bc/Craven_Street_British_Optical_Association_Museum.JPG/500px-Craven_Street_British_Optical_Association_Museum.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 51.5078,
+   "lng": -0.1254
+  },
+  {
+   "name": "Charing Cross tube station",
+   "sub": "London Underground station",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2d/Charing_Cross_Tube_Exit_6_July_2017.jpg/500px-Charing_Cross_Tube_Exit_6_July_2017.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 51.50805556,
+   "lng": -0.12472222
+  },
+  {
+   "name": "Charing Cross railway station",
+   "sub": "Central London railway terminus",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/eb/Charingcross-eye_s.jpg/500px-Charingcross-eye_s.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 51.508,
+   "lng": -0.125
+  },
+  {
+   "name": "Inner London",
+   "sub": "Inner boroughs of Greater London",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0d/Inner_London_%28statutory%29.svg/500px-Inner_London_%28statutory%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 51.508411,
+   "lng": -0.125364
+  },
+  {
+   "name": "St Martin-in-the-Fields",
+   "sub": "Church in London",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b4/Church_of_Saint_Martin-in-the-Fields_%28Southwest_View_-_01%29.jpg/500px-Church_of_Saint_Martin-in-the-Fields_%28Southwest_View_-_01%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 51.50888889,
+   "lng": -0.12694444
+  },
+  {
+   "name": "London Coliseum",
+   "sub": "Theatre in Westminster, London",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/02/London_Coliseum.jpg/500px-London_Coliseum.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 51.509722,
+   "lng": -0.126389
+  },
+  {
+   "name": "High Commission of South Africa, London",
+   "sub": "Diplomatic mission from South Africa to the United Kingdom",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8d/South_Africa_House.jpg/500px-South_Africa_House.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 51.5082,
+   "lng": -0.1269
+  }
+ ]
+}

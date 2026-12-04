@@ -1,0 +1,35 @@
+{
+ "source": "LetsFG flight searches saved by the /book flow, traveldesk.db bookings.details",
+ "offers": [
+  {
+   "booking_id": 35,
+   "search_id": "ws_c34ac1b390904d66",
+   "offer_id": "wo_20fe05684148",
+   "airline": "AI",
+   "airline_name": "Air India",
+   "depart_at": "2026-11-29T04:15",
+   "arrive_time": "07:50",
+   "stops": 0,
+   "via": [],
+   "price": 58238.0,
+   "currency": "INR",
+   "summary": "Air India · 29 Nov 04:15 DEL → 07:50 GYD · nonstop"
+  },
+  {
+   "booking_id": 36,
+   "search_id": "ws_ff5052ca387e4755",
+   "offer_id": "wo_7a3c269d4526",
+   "airline": "QR",
+   "airline_name": "Qatar Airways",
+   "depart_at": "2026-11-20T16:20",
+   "arrive_time": null,
+   "stops": 1,
+   "via": [
+    "DOH"
+   ],
+   "price": 48118.0,
+   "currency": "INR",
+   "summary": "Qatar Airways · 20 Nov 16:20 DEL → DOH → GYD · 1 stop"
+  }
+ ]
+}

@@ -1,0 +1,1447 @@
+{
+ "source": "LetsFG hotel search saved by the planner, traveldesk.db trips.id=PgiUCEs4RR9I",
+ "searched_at": 1796297048,
+ "city": {
+  "city_id": 127343,
+  "city_name": "Chennai, Tamil Nadu, India"
+ },
+ "check_in": "2026-12-08",
+ "check_out": "2026-12-10",
+ "adults": 1,
+ "currency": "INR",
+ "rates": [
+  {
+   "hotel": {
+    "hotel_code": 6373685,
+    "name": "THE MADRAS GRAND",
+    "stars": 4,
+    "address": "NO 1 - CHINNA STREET, EGMORE, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.075251,
+    "lon": 80.256025,
+    "guest_rating": 4.5,
+    "review_count": 1439,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "breakfast",
+     "business",
+     "family",
+     "laundry",
+     "outdoor",
+     "parking",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "wifi"
+    ],
+    "images": [
+     "https://q-xx.bstatic.com/xdata/images/hotel/max500/611734591.jpg?k=d3bdc9c72775b2cb1c65ed253e2222d299ac6875f676b06c76000a6cdd182e61&o=&a=1575508"
+    ]
+   },
+   "offer": {
+    "room": "Premium Twin Room, Non Smoking, Private Bathroom,2 Twin Beds",
+    "board": "Room Only",
+    "price": 10083.98,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-06T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "2 Twin Beds",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "47ad98924c0010a9993f88378ef95856"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1089283,
+    "name": "The Raintree, St. Mary s Road",
+    "stars": 5,
+    "address": "120 St. Mary's Road, Alwarpet",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.02863,
+    "lon": 80.252692,
+    "guest_rating": 4.4,
+    "review_count": 6210,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/2000000/1360000/1354100/1354076/28daaaf7_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "DOUBLE DELUXE",
+    "board": "Breakfast",
+    "price": 16504.06,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 4,
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "45713109dca6bf716c517dc089d053ed"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1506548,
+    "name": "Citadines OMR Chennai",
+    "stars": 4,
+    "address": "290, Rajiv Gandhi Salai (OMR), IT Expressway, Sholinganallur",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 12.900559,
+    "lon": 80.2272,
+    "guest_rating": 4.5,
+    "review_count": 4807,
+    "chain": "Ascott",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pet_friendly",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/12000000/11960000/11958700/11958666/10e58e70_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Studio , 1 Queen Bed",
+    "board": "Room Only",
+    "price": 11782.82,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-05T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 5,
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "99e486f538feed7e5caad5c975524c98"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1362413,
+    "name": "Pullman Chennai Anna Salai",
+    "stars": 5,
+    "address": "636,Anna Salai, Satya Murthy Nagar, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.033946,
+    "lon": 80.243891,
+    "guest_rating": 4.5,
+    "review_count": 11681,
+    "chain": "Preferred",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/4000000/3870000/3860400/3860321/77dfc145_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Superior Room Twin Bed",
+    "board": "Room Only",
+    "price": 23280.14,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 3,
+    "bed": "2 x Twin bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "2232a5bfb39d595dd74a8815d4175941"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1033409,
+    "name": "The Park Chennai",
+    "stars": 5,
+    "address": "601, Anna Salai, near US Embassy, Gangai Karai Puram, Nungambakkam, Chennai, Tamil Nadu 600006, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.053152,
+    "lon": 80.250479,
+    "guest_rating": 4.2,
+    "review_count": 20834,
+    "chain": "The Park",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/1000000/910000/905000/904967/2932302e_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Twin Room,1 Twin Bed",
+    "board": "Room Only",
+    "price": 15660.99,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-06T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "Twin bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "a7ee5c4fca1250d9e8456f70c39eee47"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1033383,
+    "name": "Taj Coromandel",
+    "stars": 5,
+    "address": "37 Mahatma Gandi Road, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.058341,
+    "lon": 80.248165,
+    "guest_rating": 4.6,
+    "review_count": 16204,
+    "chain": "Taj Hotels, Resorts & Palaces",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/1000000/530000/530000/529903/379fbbb2_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Luxury Room King Bed",
+    "board": "Room Only",
+    "price": 26350.39,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "King bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "b6cceb1df62ceafa0efe16a74ceb065b"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1036382,
+    "name": "Vivanta Chennai IT Expressway",
+    "stars": 4,
+    "address": "309, Old Mahabalipuram Road, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 12.905769,
+    "lon": 80.22803,
+    "guest_rating": 4.3,
+    "review_count": 8566,
+    "chain": "Taj Hotels, Resorts & Palaces",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "gym",
+     "laundry",
+     "parking",
+     "pet_friendly",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/7000000/6230000/6221400/6221340/bbc6c311_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Superior Room Twin Bed",
+    "board": "Breakfast",
+    "price": 11749.94,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 4,
+    "bed": "Single bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "091d1f8a7ff28c9d8fb3798948077e9e"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 6251530,
+    "name": "Treebo Premium Nestlay Rooms Nungambakkam",
+    "stars": 3,
+    "address": "No.19/3, (10/3), 2-C, Mangadusamy Street, Nungambakam",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.057092,
+    "lon": 80.243981,
+    "guest_rating": 4.4,
+    "review_count": 302,
+    "chain": "Belcasti",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "breakfast",
+     "business",
+     "family",
+     "parking",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/101000000/100670000/100664400/100664386/0d8d335e_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Economy Room",
+    "board": "Breakfast",
+    "price": 5915.11,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-05T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 2,
+    "bed": "Large bed (King size) · 2 x Single bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "cf08fe49a1b88b4677ee6bb63bae6e28"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1033395,
+    "name": "Trident, Chennai",
+    "stars": 5,
+    "address": "1-24 G S T Road, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 12.994219,
+    "lon": 80.186066,
+    "guest_rating": 4.5,
+    "review_count": 7791,
+    "chain": "Oberoi Hotels & Resorts",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/1000000/10000/9000/8950/eecea365_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Premier Room",
+    "board": "Room Only",
+    "price": 25468.09,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-05T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 4,
+    "bed": "Extra-large double bed (Super-king size)",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "7b793fef2ae506a9d81ddbbde1800c4f"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1089410,
+    "name": "Radisson Blu Hotel Chennai City Centre",
+    "stars": 4,
+    "address": "2, .Ethiraj Salai, C-In, C Road, Egmore, Chennai, Tamil Nadu 600008, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.065219,
+    "lon": 80.25758,
+    "guest_rating": 4.6,
+    "review_count": 19811,
+    "chain": "Radisson Hotel Group",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/5000000/4950000/4947000/4946914/bbc47e32_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Standard Room,2 Twin Beds",
+    "board": "Room Only",
+    "price": 22077.22,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-05T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 4,
+    "bed": "2 x Twin bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "37588d76f5bfd275a350471b2e931a9f"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1664315,
+    "name": "Ramada Plaza by Wyndham Chennai",
+    "stars": 5,
+    "address": "36, Sardar Patel Road, Guindy",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.01082,
+    "lon": 80.22448,
+    "guest_rating": 4.4,
+    "review_count": 10213,
+    "chain": "Wyndham Worldwide",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/20000000/19280000/19276800/19276746/de49140c_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Premium",
+    "board": "Breakfast",
+    "price": 24310.51,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 10,
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "18f23d20688d68ddda7c1bf5891dd4b1"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1261860,
+    "name": "The Accord Metropolitan",
+    "stars": 4,
+    "address": "Just 2 kms away from US Embassy, 35, Gopathi Narayanaswami Chetty Rd, Lakshimi Colony, T. Nagar, Chennai, Tamil Nadu 600017, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.046259,
+    "lon": 80.2426,
+    "guest_rating": 4.4,
+    "review_count": 12552,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/2000000/1210000/1209200/1209167/78fcbf9a_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Superior Twin Room",
+    "board": "Room Only",
+    "price": 17827.39,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "Single bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "ce3dfcfc19c231e2e0748a17ef81d5f1"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1365487,
+    "name": "The Residency",
+    "stars": 4,
+    "address": "No.49, G.N.Chetty Road, T-Nagar, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.045225,
+    "lon": 80.240701,
+    "guest_rating": 4.3,
+    "review_count": 4372,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "bar",
+     "business",
+     "gym",
+     "parking",
+     "shuttle",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/3000000/2670000/2665600/2665502/38c06313_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Twin/Double room - Superior",
+    "board": "Breakfast",
+    "price": 15247.62,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 2,
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "989f0f0544eb42cbc4860481c09dfe6e"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1356559,
+    "name": "Greenpark Chennai",
+    "stars": 4,
+    "address": "183 N S K Salai, Vadapalani, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.050606,
+    "lon": 80.209045,
+    "guest_rating": 4.6,
+    "review_count": 23496,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "http://www.cfmedia.vfmleonardo.com/imageRepo/3/0/39/876/858/181759_P.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Resh 1 King Bed",
+    "board": "Breakfast",
+    "price": 23691.7,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "624dfd5be968000e14d150ba360d1fc6"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1114035,
+    "name": "Park Hyatt Chennai",
+    "stars": 5,
+    "address": "39, Velachery Main Rd, near Raj Bhavan, Little Mount, Guindy, Chennai, Tamil Nadu 600032, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.010699,
+    "lon": 80.22322,
+    "guest_rating": 4.5,
+    "review_count": 9230,
+    "chain": "Hyatt Hotels",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pet_friendly",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/6000000/5100000/5098500/5098424/4bac80f6_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Room, 1 King Bed 1 King Bed",
+    "board": "Room Only",
+    "price": 29495.47,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-03T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 4,
+    "bed": "King bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "058fbbf6230b4a445e91d196ebfab4b3"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1539858,
+    "name": "Olive Serviced Apartments",
+    "stars": 2,
+    "address": "No. 36, Anna Nedun Salai, Facite Road, Kandanchavadi, Perungudi",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 12.96772,
+    "lon": 80.24481,
+    "guest_rating": 4.4,
+    "review_count": 332,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "breakfast",
+     "outdoor",
+     "parking",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/25000000/24010000/24006200/24006191/b309a2f8_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Business Double Room, 1 Bedroom,2 Large Twin Beds",
+    "board": "Breakfast",
+    "price": 4694.72,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-06T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 2,
+    "bed": "2 x TwinXL twin xl bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "365e668e24d7de62d06ce3f92ed98231"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1366842,
+    "name": "Grand Residence",
+    "stars": 4,
+    "address": "No.85/86, Arcot Road, Porur",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.03762,
+    "lon": 80.159922,
+    "guest_rating": 3.8,
+    "review_count": 3357,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/7000000/6430000/6428200/6428145/e4f700d0_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Executive Room 1 Double Bed",
+    "board": "Room Only",
+    "price": 6115.1,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-03T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 2,
+    "bed": "Double bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "74db514a4fb3aaea86b6988bf04fa589"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1104821,
+    "name": "Radisson Blu Hotel & Suites GRT Chennai",
+    "stars": 5,
+    "address": "531 GST Road, St. Thomas Mount, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 12.994613,
+    "lon": 80.18743,
+    "guest_rating": 4.5,
+    "review_count": 8098,
+    "chain": "Radisson Hotel Group",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pet_friendly",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/1000000/530000/524500/524459/54d8eef9_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "One-Bedroom Suite with Airport Transfers and Club Lounge access,1 King Bed",
+    "board": "Breakfast",
+    "price": 31577.52,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-05T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "King bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "25b517815cf366752cb0323abac91df4"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1162481,
+    "name": "Hilton Chennai",
+    "stars": 5,
+    "address": "124, 1, 100 Feet Rd, Poomagal Nagar, Guindy, Chennai, Tamil Nadu 600032, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.016482,
+    "lon": 80.20519,
+    "guest_rating": 4.4,
+    "review_count": 17198,
+    "chain": "Hilton Worldwide",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/4000000/3820000/3819600/3819553/41945344_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "King Hilton Deluxe Room City View High Floor",
+    "board": "Room Only",
+    "price": 29153.3,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 3,
+    "bed": "King bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "56c51675b8739ac5d4d80af497ba7724"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1089241,
+    "name": "ITC Grand Chola, a Luxury Collection Hotel, Chennai",
+    "stars": 5,
+    "address": "# 63 Mount Road, Guindy",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.010622,
+    "lon": 80.220593,
+    "guest_rating": 4.7,
+    "review_count": 42990,
+    "chain": "Marriott",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pet_friendly",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/5000000/4950000/4942800/4942760/2b35d3dc_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Executive Club,2 Twin Beds",
+    "board": "Breakfast",
+    "price": 37211.22,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 2,
+    "bed": "2 x Twin bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "13fc33c7a59336758ce3e7c2f6d2947b"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 5026286,
+    "name": "Apartel by Aarin - Oragadam",
+    "stars": 3,
+    "address": "23B- Chartwell 2, Hiranandani Parks, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 12.810698,
+    "lon": 79.958284,
+    "guest_rating": 4.4,
+    "review_count": 160,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "gym",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "spa"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/97000000/96940000/96932200/96932175/55ba37bc_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "one-bedroom apartment(Outdoor view)",
+    "board": "Breakfast",
+    "price": 12880.31,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-05T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "136c7eb81377e42e6f84f7040166c07e"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1267655,
+    "name": "Ambica Empire",
+    "stars": 3,
+    "address": "79,100ft. Road Vadapalani, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.055874,
+    "lon": 80.21137,
+    "guest_rating": 4.2,
+    "review_count": 7240,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "gym",
+     "parking",
+     "restaurant",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/1000000/440000/430100/430044/48f887a6_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Executive Twin",
+    "board": "Breakfast",
+    "price": 10324.56,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "9bccee512ebb2e625f6b046254f6a46f"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1297789,
+    "name": "Somerset Greenways Chennai",
+    "stars": 4,
+    "address": "Somerset Greenways, 94, Sathyadev Ave, MRC Nagar, Raja Annamalai Puram, Chennai, Tamil Nadu 600028, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.01766,
+    "lon": 80.27062,
+    "guest_rating": 4.4,
+    "review_count": 4124,
+    "chain": "Ascott",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pet_friendly",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/3000000/2450000/2442800/2442753/13f370e7_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Studio Executive",
+    "board": "Room Only",
+    "price": 23590.34,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 3,
+    "bed": "Extra-large double bed (Super-king size) · Single bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "d79affd8b89adaba793aa8fea23a3061"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1011647,
+    "name": "JP Hotel",
+    "stars": 3,
+    "address": "1131 Inner Ring Road, Koyambedu",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.070493,
+    "lon": 80.204269,
+    "guest_rating": 4.2,
+    "review_count": 6426,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/7000000/6130000/6128400/6128387/c6bf1f7d_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Executive Room 1 Twin Bed",
+    "board": "Breakfast",
+    "price": 11875.33,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "Twin bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "d9ed07deee26b56c649bb6e8b0f8cc36"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1365000,
+    "name": "The Leela Palace Chennai",
+    "stars": 5,
+    "address": "175 Sathya Dev Avenue Extn, MRC Nagar",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.016948,
+    "lon": 80.273983,
+    "guest_rating": 4.6,
+    "review_count": 16383,
+    "chain": "Leela Group",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/5000000/4800000/4791400/4791355/5a63eb90_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Grand Room (Palace,  King Twin Bed) 2 Twin Beds",
+    "board": "Breakfast",
+    "price": 37258.16,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-03T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "e81e07bb9feeb76ae28b24941cb7a3ca"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1089331,
+    "name": "Hyatt Regency Chennai",
+    "stars": 5,
+    "address": "365, Anna Salai, Sadras, Teynampet, Chennai, Tamil Nadu 600018, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.043089,
+    "lon": 80.247795,
+    "guest_rating": 4.4,
+    "review_count": 16934,
+    "chain": "Hyatt Hotels",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pet_friendly",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/4000000/3920000/3914100/3914095/9d4b81bf_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Club Room, 1 King Bed, City View 1 King Bed",
+    "board": "Room Only",
+    "price": 32940.99,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 4,
+    "bed": "King bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "db88eef6397f1a581cb58b2d6f633cbe"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1089327,
+    "name": "Fortel",
+    "stars": 3,
+    "address": "3 Gandhi Irwin Rd, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.07812,
+    "lon": 80.26384,
+    "guest_rating": 4.0,
+    "review_count": 3066,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "gym",
+     "laundry",
+     "parking",
+     "restaurant",
+     "safety",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/46000000/45850000/45845700/45845653/3e2c469c_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Executive King Room",
+    "board": "Room Only",
+    "price": 8154.75,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-05T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 2,
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "b04b1368b87b5cd712024997880baf89"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1293370,
+    "name": "Lemon Tree Hotel Chennai",
+    "stars": 4,
+    "address": "72, Sardar Patel Rd, Venkta Puram, Guindy, Chennai, Tamil Nadu 600032, ",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 13.01084,
+    "lon": 80.224646,
+    "guest_rating": 3.9,
+    "review_count": 5830,
+    "chain": "Lemon Tree",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "gym",
+     "parking",
+     "pool",
+     "restaurant",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/3000000/2500000/2491000/2490996/f9ebff55_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Business Room 1 Double Bed",
+    "board": "Room Only",
+    "price": 13381.66,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-03T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 2,
+    "bed": "Double bed",
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "ea2042590da739b750c421ffb7949aa0"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1089341,
+    "name": "Green Meadows Resort",
+    "stars": 3,
+    "address": "4-364C Anna Salai Road, Palavakkam",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 12.96102,
+    "lon": 80.26029,
+    "guest_rating": 4.1,
+    "review_count": 6355,
+    "chain": "Independent",
+    "amenities": [
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "outdoor",
+     "parking",
+     "pool",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/21000000/20580000/20574200/20574176/f249a106_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Boutique Room",
+    "board": "Breakfast",
+    "price": 11209.13,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-03T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 2,
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "d980d6dae6f4033187d51720cb07632d"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1569723,
+    "name": "Azeez Avenue Hotel",
+    "stars": 3,
+    "address": "No 5 115 Pammal Main Road, Chennai 600043",
+    "city": "Chennai",
+    "country": "India",
+    "lat": 12.969843,
+    "lon": 80.145958,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "Independent",
+    "amenities": [
+     "breakfast",
+     "outdoor",
+     "parking",
+     "restaurant",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/hotels/15000000/14910000/14905900/14905848/4c15b05d_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Premier",
+    "board": "Room Only",
+    "price": 4679.98,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-05T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "session_id": "0d4895fe-43d7-4d67-a0fe-1b76de2e78ea",
+    "combination_id_v2": "35628baf3fd6081892bcb77b0b593e5c"
+   }
+  }
+ ]
+}

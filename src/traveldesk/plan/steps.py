@@ -1,0 +1,265 @@
+"""Steps 2–4 of planning, run side by side: flights (LetsFG, the same search and
+checks as the /book page), stays (LetsFG hotels) and the destination
+(Open-Meteo weather, Wikipedia places).
+
+Each returns {"public": what the page shows, "private": what booking needs}
+or raises StepError with a sentence for the page."""
+
+from __future__ import annotations
+
+import logging
+import statistics
+from datetime import date, datetime, timedelta
+
+from traveldesk import config
+from traveldesk.booking import flight_scope, trip
+from traveldesk.clients import letsfg_rest, open_data
+from traveldesk.web import offers as offer_logic
+from traveldesk.web import searches
+
+log = logging.getLogger("traveldesk.plan")
+
+RATE_HOLD_HOURS = 6  # LetsFG keeps a searched hotel rate's price this long
+
+
+class StepError(RuntimeError):
+    pass
+
+
+# --- flights ---------------------------------------------------------------------
+
+
+def flight_request(u: dict) -> tuple[str, dict]:
+    """The understood trip as a /book search: text + the page's trip fields."""
+    people = f" for {u['pax']} people" if u["pax"] > 1 else ""
+    text = f"{u['origin_city']} to {u['destination_city']}{people}"
+    fields = {
+        "trip_type": trip.ROUND_TRIP if u["round_trip"] else trip.ONE_WAY,
+        "depart_date": u["start_date"],
+    }
+    if u["round_trip"] and u["end_date"]:
+        fields["return_date"] = u["end_date"]
+        fields["return_time_pref"] = u.get("return_time_pref") or "any"
+    return text, fields
+
+
+# TODO(v2, not built): trains, buses and road trips as alternatives to flying.
+# There is no rail or bus data source behind the planner (LetsFG sells flights
+# and hotels only), and v2 rule 1 forbids inventing a train. Flights only until
+# a real source (e.g. an IRCTC partner API) is wired in.
+def flights(u: dict) -> dict:
+    text, fields = flight_request(u)
+    result = searches.find_offers(text, fields)
+    if result.get("status") != "ok":
+        raise StepError(result.get("message") or "No flights found.")
+    offers = result.get("offers") or []
+    split = result.get("split")
+    chosen, alternatives = choose_flights(offers, split, u.get("flight_pref") or "best")
+    if not chosen:
+        raise StepError("No flights found for these dates.")
+    return {
+        "public": {
+            "chosen": flight_view(chosen, split),
+            "alternatives": [flight_view(o, split) for o in alternatives],
+        },
+        "private": {
+            "route": result["route"],
+            "search_id": result.get("search_id"),
+            "found": result.get("found") or len(offers),
+            "offers": [chosen, *alternatives],
+            "split": split,
+            "chosen_id": str(chosen.get("id")),
+            "request": text,
+        },
+    }
+
+
+def choose_flights(offers: list[dict], split: dict | None, pref: str) -> tuple[dict | None, list[dict]]:
+    """The chosen flight and up to 2 alternatives, by the traveller's preference.
+    "best" is the /book page's best value; a two-ticket split is chosen when it
+    saves enough (fare_choice) and they want best value or the cheapest."""
+    priced = sorted(
+        (o for o in offers if offer_logic.price(o) is not None),
+        key=lambda o: (offer_logic.price(o), str(o.get("id"))),
+    )
+    if pref == "cheapest":
+        pool = priced
+    elif pref == "nonstop":
+        pool = [o for o in priced if offer_logic.stops(o) == 0] or priced
+    elif pref == "fastest":
+        pool = sorted(priced, key=lambda o: (offer_logic.duration_seconds(o) or 10**9, offer_logic.price(o)))
+    else:
+        pool = [o for _, o in offer_logic.top_offers(priced, n=5)]
+    ranked = list(pool) + [o for o in priced if o not in pool]
+    if split and pref in ("best", "cheapest"):
+        return split, ranked[:2]
+    if not ranked:
+        return (split, []) if split else (None, [])
+    return ranked[0], ranked[1:3]
+
+
+def _leg(view: dict | None) -> dict | None:
+    if not view:
+        return None
+    return {k: view.get(k) for k in ("origin", "destination", "dep", "arr", "stops", "duration")} | {
+        "date": str(view.get("depart_at") or "")[:10] or None
+    }
+
+
+def flight_view(offer: dict, split: dict | None = None) -> dict:
+    is_split = bool(split) and offer is split
+    c = offer_logic.split_card(offer) if is_split else offer_logic.card(offer)
+    out = _leg(c)
+    back = _leg(c.get("return_leg"))
+    sub = f"Out {c['dep']} → {c['arr']}" + (f" · Back {back['dep']} → {back['arr']}" if back else "")
+    return {
+        "id": c["id"],
+        "name": c["airline"],
+        "sub": sub,
+        "price": c["price"],
+        "currency": c["currency"],
+        "bags": c["bags"],
+        "fareRules": c["fare_rules"],
+        "out": out,
+        "back": back,
+        "twoTickets": is_split,
+    }
+
+
+def airport_point(code: str) -> tuple[float | None, float | None]:
+    a = _airports().get(code or "")
+    return (a["lat"], a["lon"]) if a else (None, None)
+
+
+_AIRPORTS: dict | None = None
+
+
+def _airports() -> dict:
+    global _AIRPORTS
+    if _AIRPORTS is None:
+        import airportsdata
+
+        _AIRPORTS = airportsdata.load("IATA")
+    return _AIRPORTS
+
+
+# --- stays -----------------------------------------------------------------------
+
+
+def stays(u: dict) -> dict:
+    city = letsfg_rest.hotel_city(u["destination_city"])
+    if not city:
+        raise StepError(f"LetsFG has no hotels listed for {u['destination_city']}.")
+    found = letsfg_rest.search_hotels(
+        city, u["start_date"], u["end_date"], adults=u["pax"], near=u.get("stay_near") or None
+    )
+    if found.get("status") != "ok":
+        raise StepError(found.get("message") or "The hotel search failed.")
+    rates = _rates(found["hotels"])
+    if not rates:
+        raise StepError(f"No hotel rooms found in {u['destination_city']} for these dates.")
+    return {"city": city, "rates": rates, "searched_at": found["searched_at"], "currency": found["currency"]}
+
+
+def _rates(hotels: list[dict]) -> list[dict]:
+    """One entry per hotel: its cheapest rate (breakfast rates first on a tie)."""
+    out = []
+    for h in hotels:
+        offers = [
+            o
+            for o in h.get("offers") or []
+            if isinstance(o, dict) and isinstance(o.get("price"), (int, float))
+        ]
+        if not offers:
+            continue
+        best = min(offers, key=lambda o: (o["price"], "breakfast" not in str(o.get("board") or "").lower()))
+        out.append({"hotel": {k: v for k, v in h.items() if k != "offers"}, "offer": best})
+    return out
+
+
+# TODO(v2, not built): weighting ratings towards recent reviews and dropping
+# hotels with recent cleanliness or safety complaints. LetsFG returns one
+# overall guest_rating and a review_count, no dated reviews, so there is
+# nothing to weight; the overall rating is used as is.
+def choose_stay(rates: list[dict], style: str, budget_left: float | None) -> dict | None:
+    """Within what the budget leaves after flights (when there is a budget):
+    budget → cheapest; upscale → most stars, then rating; otherwise the best-rated
+    of the cheaper half (the median price and below)."""
+    pool = [r for r in rates if budget_left is None or r["offer"]["price"] <= budget_left] or (
+        [] if budget_left is not None else rates
+    )
+    if not pool:
+        return None
+    price = lambda r: r["offer"]["price"]  # noqa: E731
+    rating = lambda r: r["hotel"].get("guest_rating") or 0  # noqa: E731
+    if style == "budget":
+        return min(pool, key=price)
+    if style == "upscale":
+        return max(pool, key=lambda r: (r["hotel"].get("stars") or 0, rating(r), -price(r)))
+    median = statistics.median_high(price(r) for r in pool)
+    return max((r for r in pool if price(r) <= median), key=lambda r: (rating(r), -price(r)))
+
+
+def stay_view(rate: dict, u: dict, searched_at: int) -> dict:
+    h, o = rate["hotel"], rate["offer"]
+    bits = [
+        h.get("address") or h.get("city"),
+        o.get("board"),
+        "Free cancellation" if o.get("refundable") else "Non-refundable",
+    ]
+    nights = _nights(u)
+    return {
+        "name": h.get("name") or "Hotel",
+        "sub": " · ".join(str(b) for b in bits if b),
+        "price": o["price"],
+        "currency": o.get("currency") or config.CURRENCY,
+        "nights": nights,
+        "stars": h.get("stars"),
+        "rating": h.get("guest_rating"),
+        "lat": h.get("lat"),
+        "lng": h.get("lon"),
+        "photoUrl": (h.get("images") or [None])[0],
+        "refundable": o.get("refundable"),
+        "rateHeldUntil": datetime.fromtimestamp(searched_at + RATE_HOLD_HOURS * 3600).isoformat(
+            timespec="minutes"
+        ),
+    }
+
+
+def _nights(u: dict) -> int | None:
+    try:
+        return (date.fromisoformat(u["end_date"]) - date.fromisoformat(u["start_date"])).days
+    except (TypeError, ValueError):
+        return None
+
+
+# --- destination -----------------------------------------------------------------
+
+
+def destination(u: dict) -> dict:
+    lat, lng = u.get("destination_lat"), u.get("destination_lng")
+    near = (lat, lng) if lat is not None and lng is not None else None
+    point = open_data.geocode(u["destination_city"], near=near, country=u.get("destination_country") or None)
+    if not point or point.get("lat") is None:
+        raise StepError(f"Couldn't find {u['destination_city']} on the map for weather and places.")
+    weather = open_data.forecast(
+        point["lat"], point["lng"], u["start_date"], u["end_date"], today=trip.today()
+    )
+    places = open_data.places(point["lat"], point["lng"])
+    return {"point": point, "weather": weather, "places": places}
+
+
+def forecast_note(u: dict, weather: list[dict]) -> str | None:
+    """Why some days have no weather: Open-Meteo forecasts 16 days ahead."""
+    if not u.get("start_date") or not u.get("end_date"):
+        return None
+    last = trip.today() + timedelta(days=open_data.FORECAST_DAYS - 1)
+    if date.fromisoformat(u["end_date"]) <= last:
+        return None
+    if date.fromisoformat(u["start_date"]) > last:
+        return "The forecast appears 16 days before you travel."
+    return f"The forecast goes up to {last:%-d %b}; the later days appear nearer the time."
+
+
+def depart_date(offer: dict) -> str | None:
+    return str(flight_scope.depart_at(offer) or "")[:10] or None

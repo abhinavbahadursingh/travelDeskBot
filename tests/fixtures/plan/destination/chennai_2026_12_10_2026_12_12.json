@@ -1,0 +1,86 @@
+{
+ "point": {
+  "name": "Chennai",
+  "lat": 13.08784,
+  "lng": 80.27847,
+  "country": "India"
+ },
+ "weather": [
+  {
+   "date": "2026-12-10",
+   "hi": 29,
+   "lo": 22,
+   "code": 3
+  },
+  {
+   "date": "2026-12-11",
+   "hi": 30,
+   "lo": 22,
+   "code": 45
+  },
+  {
+   "date": "2026-12-12",
+   "hi": 29,
+   "lo": 21,
+   "code": 45
+  }
+ ],
+ "places": [
+  {
+   "name": "Armenian Church, Chennai",
+   "sub": "Armenian church building in India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/38/Armenian_Church_Madras.jpg/500px-Armenian_Church_Madras.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 13.0891,
+   "lng": 80.2873
+  },
+  {
+   "name": "Chennai",
+   "sub": "Capital of Tamil Nadu, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/32/Chennai_Central.jpg/500px-Chennai_Central.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 13.0825,
+   "lng": 80.275
+  },
+  {
+   "name": "Fort St. George",
+   "sub": "Fort in Chennai, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b0/Fort_St._George%2C_Chennai_2.jpg/500px-Fort_St._George%2C_Chennai_2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 13.079722,
+   "lng": 80.286944
+  },
+  {
+   "name": "Madras Presidency",
+   "sub": "Administrative subdivision of India from 1652 to 1950",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4b/Blue_Ensign_of_the_Madras_Presidency.svg/500px-Blue_Ensign_of_the_Madras_Presidency.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 13.08,
+   "lng": 80.27
+  },
+  {
+   "name": "Madras Medical College",
+   "sub": "Medical school and hospital in Chennai, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/da/Mmc-new.jpg/500px-Mmc-new.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 13.081621,
+   "lng": 80.278865
+  },
+  {
+   "name": "Chennai Central railway station",
+   "sub": "Railway terminus in Tamil Nadu, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/32/Chennai_Central.jpg/500px-Chennai_Central.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 13.0825,
+   "lng": 80.275
+  },
+  {
+   "name": "Jawaharlal Nehru Stadium (Chennai)",
+   "sub": "Multipurpose stadium in Chennai, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/63/Jawaharlal_Nehru_Stadium_Aerial_View_%28Chennai%29.jpg/500px-Jawaharlal_Nehru_Stadium_Aerial_View_%28Chennai%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 13.08555556,
+   "lng": 80.27166667
+  },
+  {
+   "name": "Dr. Ambedkar Government Law College, Chennai",
+   "sub": "Law college in Chennai, Tamil Nadu",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/96/Inside_madras_law_college_old_building%2C_Sep_2013.jpg/500px-Inside_madras_law_college_old_building%2C_Sep_2013.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 13.08754722,
+   "lng": 80.28563056
+  }
+ ]
+}

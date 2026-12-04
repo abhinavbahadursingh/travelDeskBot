@@ -1,0 +1,1332 @@
+{
+ "source": "LetsFG hotel search saved by the planner, traveldesk.db trips.id=sj5OcN9EGdVi",
+ "searched_at": 1796296820,
+ "city": {
+  "city_id": 144306,
+  "city_name": "Mumbai/Bombay, Maharashtra, India"
+ },
+ "check_in": "2026-12-07",
+ "check_out": "2026-12-09",
+ "adults": 1,
+ "currency": "INR",
+ "rates": [
+  {
+   "hotel": {
+    "hotel_code": 6434185,
+    "name": "CABINSTAY AIRPORT",
+    "stars": 2,
+    "address": "Opp Sakinaka Tele Exchange 3rd Floor, Unit 3-1, Andheri Kurla Road, ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.099885,
+    "lon": 72.881394,
+    "guest_rating": 4.8,
+    "review_count": 326,
+    "chain": "Independent",
+    "amenities": [
+     "parking",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/102000000/101440000/101432200/101432189/975ab4f3_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Standard Cabin,1 Twin Bed",
+    "board": "Room Only",
+    "price": 3826.48,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-05T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 1,
+    "bed": "Twin bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "0cd4cd5a1ac6c8e163019589bc6ebe44"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1823803,
+    "name": "Radisson Mumbai Andheri MIDC",
+    "stars": 5,
+    "address": "X - 22, MIDC Central Road, Andheri East",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.117696,
+    "lon": 72.864684,
+    "guest_rating": 4.5,
+    "review_count": 7966,
+    "chain": "Radisson Hotel Group",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "gym",
+     "laundry",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/28000000/27290000/27286000/27285962/9ff6ccbf_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Room,2 Twin Beds",
+    "board": "Room Only",
+    "price": 32450.52,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "2 x Twin bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "7b495fafc2ce96f914960d3e69d7a305"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1048435,
+    "name": "Hotel Al Saudia",
+    "stars": 3,
+    "address": "Wanjawadi, Near Paradise Cinema",
+    "city": "Bombay/ Mumbai",
+    "country": "India",
+    "lat": 19.03786,
+    "lon": 72.84212,
+    "guest_rating": 4.5,
+    "review_count": 69,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "breakfast",
+     "parking",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/23000000/22630000/22625600/22625525/fdcce2fb_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Standard Room, 1 Double Bed",
+    "board": "Room Only",
+    "price": 9108.71,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-05T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "1 Double Bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "403ac12acd5b15a0c36901c3ce3d44fe"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1033941,
+    "name": "Lalco Residency",
+    "stars": 4,
+    "address": "Kalpataru Estate Building, 1- A, Jogeshwari - Vikhroli Link Rd, Poonam Nagar, Andheri East, Mumbai, Maharashtra 400093, ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.13962,
+    "lon": 72.86679,
+    "guest_rating": 4.4,
+    "review_count": 1758,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/4000000/3840000/3837300/3837260/5fcd116b_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "One Bedroom Executive Apartment,1 King Bed",
+    "board": "Room Only",
+    "price": 21951.37,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "bed": "King bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "60df72916450666fdf7fb06a5f132ccf"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1083629,
+    "name": "Dragonfly - The Art Hotel",
+    "stars": 4,
+    "address": "Cts no - 69 & 72, New Chakala Link Road , Near JB Nagar, Chakala Opposite Solitaire Corporate Park, Shaheed Bhagat Singh Society, J.B. Nagar, Tarun Bharat, Andheri East, Mumbai, Maharashtra 400093, ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.111242,
+    "lon": 72.861191,
+    "guest_rating": 4.5,
+    "review_count": 12952,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/5000000/4910000/4900500/4900500/5f86b27f_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Room,1 Double Bed",
+    "board": "Breakfast",
+    "price": 26264.45,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "Double bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "bb46c251c36a60762a5d462b10e1a3e3"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 6288278,
+    "name": "Theory9 Premium Serviced Apartments Bandra",
+    "stars": 4,
+    "address": "193 Turner Rd St, Martins Rd, Opp Rolex Showroom, Bandra West",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.059442,
+    "lon": 72.834624,
+    "guest_rating": 4.6,
+    "review_count": 1037,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "business",
+     "family",
+     "laundry",
+     "outdoor",
+     "restaurant",
+     "safety",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/54000000/53350000/53344900/53344812/4896d52a_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Double Room,1 Double Bed",
+    "board": "Room Only",
+    "price": 30235.14,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "bed": "Double bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "9be578e104dde4826b462b823b465053"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1048448,
+    "name": "The Royal Orchid",
+    "stars": 3,
+    "address": "83, Narayan Gajanan Acharya Marg, adj. to Railway Station, Chembur West, Chembur Gaothan, Chembur, Mumbai, Maharashtra 400071, ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.061616,
+    "lon": 72.901828,
+    "guest_rating": 4.3,
+    "review_count": 7794,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "laundry",
+     "parking",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/19000000/18620000/18612700/18612601/d8fb56df_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Room,2 Twin Beds",
+    "board": "Breakfast",
+    "price": 14374.39,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "bed": "2 x Twin bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "275afc33ed2a1946c2ecb785e803c452"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 5025471,
+    "name": "Aurika, Mumbai International Airport",
+    "stars": 5,
+    "address": "Chhatrapati Shivaji Maharaj INT Airport, ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.103475,
+    "lon": 72.862584,
+    "guest_rating": 4.5,
+    "review_count": 28,
+    "chain": "Lemon Tree",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://q-xx.bstatic.com/xdata/images/hotel/max500/504686823.jpg?k=bfcbbf248bd21eb60ba40f319f44ed763b2ec6af1ec1486b0cab6de84076d0ea&o="
+    ]
+   },
+   "offer": {
+    "room": "Executive Room,1 King Bed",
+    "board": "Room Only",
+    "price": 29011.35,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-03T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 4,
+    "bed": "King bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "b16ae0ab53b371fd8c5953ce4a8c61ba"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1464707,
+    "name": "Hotel Beacon T2",
+    "stars": 3,
+    "address": "Opp Jarimari Temple, Andheri Kurla Road",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.091362,
+    "lon": 72.882573,
+    "guest_rating": 4.1,
+    "review_count": 4317,
+    "chain": "Beacon Hotels & Resorts",
+    "amenities": [
+     "breakfast",
+     "business",
+     "parking",
+     "restaurant",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/12000000/11480000/11474400/11474333/fd065183_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Single Room",
+    "board": "Room Only",
+    "price": 8442.05,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 1,
+    "bed": "Single",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "69c0121c419b4f4b1fc2a04916ec9243"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1137357,
+    "name": "Hotel Godwin",
+    "stars": 4,
+    "address": "41, Garden Road, Colaba",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 18.919074,
+    "lon": 72.830553,
+    "guest_rating": 4.0,
+    "review_count": 1133,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "laundry",
+     "outdoor",
+     "restaurant",
+     "safety",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/3000000/2600000/2597800/2597740/cd24f7db_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "standard room -- 2 bed(City view)",
+    "board": "Breakfast",
+    "price": 14655.79,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "10a25780b6d6c174508c623fab82d73a"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1083636,
+    "name": "Hotel Le Grande - Mumbai International Airport",
+    "stars": 3,
+    "address": "Near Bombay Cambridge School, Off Sahar Road, JB Nagar Andheri E.",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.105393,
+    "lon": 72.86257,
+    "guest_rating": 4.1,
+    "review_count": 907,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "breakfast",
+     "business",
+     "laundry",
+     "outdoor",
+     "parking",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/3000000/2600000/2597900/2597801/7067f494_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Executive Room,2 Twin Beds",
+    "board": "Room Only",
+    "price": 10650.18,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-03T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 2,
+    "bed": "2 x Twin bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "1bef9d504d89b9b5acef64ee3ed3aa3c"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1197379,
+    "name": "Ramada Plaza by Wyndham Palm Grove",
+    "stars": 5,
+    "address": "Juhu Beach, Juhu Tara Rd, next to Shivaji Maharaj Statue, Nazir Wadi, Theosophical Housing Colony, Juhu, Mumbai, Maharashtra 400049, ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.098228,
+    "lon": 72.82687,
+    "guest_rating": 4.1,
+    "review_count": 10071,
+    "chain": "Wyndham Worldwide",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/1000000/10000/6300/6225/835aa9d7_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Room",
+    "board": "Room Only",
+    "price": 29804.31,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 3,
+    "bed": "Double bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "81470120e5abe4f08d4834b7b107468f"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 5006396,
+    "name": "Hotel Wego",
+    "stars": 3,
+    "address": "Adjacent Lake View Apt,Near Marol Naka Metro Station, Off Marol Maroshi Rd, Bori Colony, Aashiyana Society, Marol, Andheri East, Mumbai, Maharashtra 400059, ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.111528,
+    "lon": 72.878137,
+    "guest_rating": 4.4,
+    "review_count": 2105,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "breakfast",
+     "business",
+     "family",
+     "laundry",
+     "parking",
+     "restaurant",
+     "safety",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/37000000/36080000/36071000/36070903/7684a7e1_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Standard Double Room",
+    "board": "Breakfast",
+    "price": 21421.67,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 2,
+    "bed": "Extra-large double bed (Super-king size) · Single bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "494e4bb08de95c5eda6c2ad8fc78366b"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1356573,
+    "name": "Oriental Residency Hotel",
+    "stars": 3,
+    "address": "P D Hinduja Marg Off SV Rd, Khar (West), ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.067584,
+    "lon": 72.83626,
+    "guest_rating": 4.2,
+    "review_count": 3381,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "laundry",
+     "outdoor",
+     "parking",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/3000000/2480000/2471000/2470917/dcca14c0_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Premium Room",
+    "board": "Breakfast",
+    "price": 16361.66,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-03T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 2,
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "446b22d67bba8178a004c0c3fcd33a40"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1317556,
+    "name": "Holiday Inn Mumbai International Airport by IHG",
+    "stars": 5,
+    "address": "Sakinaka Junction, Andheri Kurla Road, Andheri East",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.103116,
+    "lon": 72.887134,
+    "guest_rating": 4.4,
+    "review_count": 25021,
+    "chain": "IHG",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/3000000/2640000/2631500/2631410/84d1abe2_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "1 King Premium",
+    "board": "Room Only",
+    "price": 41016.15,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "5d5ed4574414c633c60cde05b7802af4"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1891206,
+    "name": "Hotel Residency Park",
+    "stars": 3,
+    "address": "72/80 Yusuf Meher Ali Road, Grain Seed House",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 18.9535,
+    "lon": 72.83602,
+    "guest_rating": 3.8,
+    "review_count": 389,
+    "chain": "Independent",
+    "amenities": [
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/31000000/30230000/30229000/30228938/c62539be_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Standard Room,1 Double Bed",
+    "board": "Room Only",
+    "price": 5150.49,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "bed": "Double bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "007267327869d84ec681e56de293dfe9"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 5113257,
+    "name": "Niranta Airport Transit Hotel - Int. Wing",
+    "stars": 4,
+    "address": "Chhatrapati Shivaji International Airport Area Below the Arrival Hall, ",
+    "city": "MUMBAI",
+    "country": "India",
+    "lat": 19.098158,
+    "lon": 72.87436,
+    "guest_rating": 4.1,
+    "review_count": 6201,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "bar",
+     "restaurant",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/hotels/16000000/15440000/15432800/15432756/3bff0ecb_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Single Room",
+    "board": "Breakfast",
+    "price": 23014.62,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "15f9f66e16043f35042dbeafd4b79fc2"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1664538,
+    "name": "Hotel Western Court",
+    "stars": 2,
+    "address": "s.v. road.next to markaz resturent, 1ft Floor malkani Complex.near JVLR Jnc.",
+    "city": "Bombay/ Mumbai",
+    "country": "India",
+    "lat": 19.139042,
+    "lon": 72.843788,
+    "guest_rating": 4.2,
+    "review_count": 15,
+    "chain": "Independent",
+    "amenities": [
+     "bar",
+     "breakfast",
+     "entertainment",
+     "family",
+     "gym",
+     "parking",
+     "pool",
+     "spa"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/101000000/100620000/100618700/100618674/e06bf4ff_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Double Room,1 King Bed",
+    "board": "Room Only",
+    "price": 4581.79,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-06T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 2,
+    "bed": "King bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "cca5a94a3447ddd2a75e344f39dfa1d4"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1211297,
+    "name": "Novotel Mumbai Juhu Beach Hotel",
+    "stars": 5,
+    "address": "Balraj Sahni Rd, Juhu, Mumbai, Maharashtra 400049, ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.108522,
+    "lon": 72.82472,
+    "guest_rating": 4.3,
+    "review_count": 23294,
+    "chain": "Accor",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pet_friendly",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/1000000/50000/49300/49261/7e7358f2_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Superior Room, 1 King Bed, City View",
+    "board": "Room Only",
+    "price": 40939.06,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "King bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "459119657b303a0510572e476138e16d"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1033899,
+    "name": "Hotel Ashwin",
+    "stars": 3,
+    "address": "Next to Marol Fire Brigade, Marol Naka, Marol Maroshi Road, Andheri East",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.1096,
+    "lon": 72.87829,
+    "guest_rating": 3.8,
+    "review_count": 712,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "breakfast",
+     "outdoor",
+     "parking"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/27000000/26530000/26527800/26527701/5244c22e_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Single Room,1 Large Twin Bed",
+    "board": "Breakfast",
+    "price": 7736.85,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 1,
+    "bed": "TwinXL twin xl bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "8ef1deefede56a2e80911e2a4090d612"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1059865,
+    "name": "The LaLiT Mumbai",
+    "stars": 5,
+    "address": "Sahar Airport Road, ",
+    "city": "Bombay/ Mumbai",
+    "country": "India",
+    "lat": 19.105395,
+    "lon": 72.875816,
+    "guest_rating": 4.4,
+    "review_count": 27464,
+    "chain": "The LaLit",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "entertainment",
+     "family",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/1000000/980000/977300/977288/c0ba0d3f_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "1 Bedroom Apartment with 15% off on Session on Spa , Complimentary Airport Drop to T1 and T2 and Enjoy Happy Hours with 1+1 offer on Beverages\t",
+    "board": "Breakfast",
+    "price": 44612.7,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "Large bed (King size)",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "24dced937a72dc69e4b10dbdd56854fe"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1083573,
+    "name": "Regent Hotel",
+    "stars": 3,
+    "address": "8, BEST Road, Colaba, ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 18.92215,
+    "lon": 72.83061,
+    "guest_rating": 4.2,
+    "review_count": 447,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "breakfast",
+     "laundry",
+     "parking",
+     "restaurant",
+     "safety",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/5000000/4490000/4488700/4488689/e9f41162_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Twin Room,2 Twin Beds",
+    "board": "Breakfast",
+    "price": 20493.34,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-05T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "2 x Twin bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "a73c9e0b93cd391656a7ef9290bb1422"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1285959,
+    "name": "Bawa International",
+    "stars": 3,
+    "address": "Near, Plot No, T1, 2087, Nehru Rd, Extn, Vile Parle East, Vile Parle, Mumbai, Maharashtra 400099, ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.096294,
+    "lon": 72.853944,
+    "guest_rating": 4.2,
+    "review_count": 6384,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "gym",
+     "laundry",
+     "parking",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/2000000/1080000/1072800/1072789/c987ff4c_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Room",
+    "board": "Room Only",
+    "price": 21303.53,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 2,
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "8c1ae12ca2a1687ae57a90ae2a30601c"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1083558,
+    "name": "The Roa",
+    "stars": 3,
+    "address": "333 L.B.S Marg, Ghatkopar (W), ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.090386,
+    "lon": 72.908917,
+    "guest_rating": 3.8,
+    "review_count": 2339,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "parking",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/5000000/4890000/4886800/4886770/de47c779_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Standard Room, 2 Twin Beds",
+    "board": "Room Only",
+    "price": 9618.68,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "2 x Twin bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "c72e4604343511d242e7789ce881b51f"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1804161,
+    "name": "Treebo Amber International Mumbai Airport T2",
+    "stars": 3,
+    "address": "S11 JN Marshall Building, Near Akruti Orchid Park, Saki Naka",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.101735,
+    "lon": 72.884426,
+    "guest_rating": 3.8,
+    "review_count": 1958,
+    "chain": "Treebo Hotels",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "breakfast",
+     "business",
+     "family",
+     "laundry",
+     "parking",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/20000000/19950000/19945000/19944978/1d97f211_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Room",
+    "board": "Breakfast",
+    "price": 10389.41,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "15d0a9bdeffd98383159c7c28d49ec6c"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1286015,
+    "name": "Hotel Sea Princess",
+    "stars": 4,
+    "address": "Juhu Tara Road, Beach, near Juhu, Airport Area, Juhu, Mumbai, Maharashtra 400049, ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.093305,
+    "lon": 72.828281,
+    "guest_rating": 4.3,
+    "review_count": 9714,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "gym",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/3000000/2610000/2600800/2600773/692f1f0b_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Room",
+    "board": "Breakfast",
+    "price": 35761.81,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "f91067ea02beb060f7049611d86a46b1"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1011651,
+    "name": "Hotel Kohinoor Elite near BKC",
+    "stars": 3,
+    "address": "Kirol Rd, Kurla West, Kurla, Mumbai, Maharashtra 400070, ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.080537,
+    "lon": 72.885301,
+    "guest_rating": 4.1,
+    "review_count": 4345,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "business",
+     "parking",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/5000000/4500000/4491800/4491716/1796ee2d_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Elite Room",
+    "board": "Full Board",
+    "price": 20765.9,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "ea0d0399709165f7189f8231c3d25507"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 5024976,
+    "name": "Ginger Mumbai Airport",
+    "stars": 3,
+    "address": "Western Express Hwy Terminal 1, Plot no 10,11",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.09357,
+    "lon": 72.856816,
+    "guest_rating": 4.4,
+    "review_count": 138,
+    "chain": "Ginger Hotels",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "gym",
+     "laundry",
+     "parking",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://q-xx.bstatic.com/xdata/images/hotel/max500/533708472.jpg?k=f2212aacc3180313928c290fcc69cfa565dcb33a9e5ee08090c227a6c8186aa0&o="
+    ]
+   },
+   "offer": {
+    "room": "Luxe Twin",
+    "board": "Room Only",
+    "price": 28517.03,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-04T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "a5838718f31c8223eea2256248343def"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1297827,
+    "name": "Hotel Airport International",
+    "stars": 3,
+    "address": "Nehru Rd, near Domestic Airport, Navpada, Vile Parle East, Vile Parle, Mumbai, Maharashtra 400099, ",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.096218,
+    "lon": 72.854164,
+    "guest_rating": 3.8,
+    "review_count": 2462,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "bar",
+     "breakfast",
+     "business",
+     "outdoor",
+     "parking",
+     "restaurant",
+     "shuttle",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/3000000/2390000/2387600/2387544/52a110fe_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Executive",
+    "board": "Room Only",
+    "price": 13409.32,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-03T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 10,
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "591b50f481a1a0c485eb74f77a7332b6"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1033943,
+    "name": "Hotel Rang Sharda",
+    "stars": 3,
+    "address": "Krishna Chandra Marg, Near Lilavati Hosp, Bandra West",
+    "city": "Mumbai",
+    "country": "India",
+    "lat": 19.051306,
+    "lon": 72.83236,
+    "guest_rating": 3.8,
+    "review_count": 3630,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "bar",
+     "business",
+     "outdoor",
+     "parking",
+     "restaurant"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/7000000/6080000/6079700/6079614/w445h525x0y0-e7716270_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Room,2 Twin Beds",
+    "board": "Room Only",
+    "price": 13703.88,
+    "currency": "INR",
+    "refundable": true,
+    "free_cancellation_until": "2026-12-03T23:59:59+00:00",
+    "refund_pct": 100.0,
+    "cancellation_policy": "Free Cancellation",
+    "max_occupancy": 3,
+    "bed": "2 x Twin bed",
+    "session_id": "f59e945b-1fe1-4390-b8ce-46aad5542cd1",
+    "combination_id_v2": "c9aa9b1225bbbfed7a0e429a13ecc22d"
+   }
+  }
+ ]
+}

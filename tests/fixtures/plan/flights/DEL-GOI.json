@@ -1,0 +1,19 @@
+{
+ "source": "LetsFG flight searches saved by the /book flow, traveldesk.db bookings.details",
+ "offers": [
+  {
+   "booking_id": 52,
+   "search_id": "ws_9d48b8bbd8d84a22",
+   "offer_id": "wo_49338c5c6276",
+   "airline": "6E",
+   "airline_name": "IndiGo",
+   "depart_at": "2026-12-08T17:10",
+   "arrive_time": null,
+   "stops": 0,
+   "via": [],
+   "price": 9110.0,
+   "currency": "INR",
+   "summary": "IndiGo · 08 Dec 17:10 DEL → GOI · nonstop"
+  }
+ ]
+}

@@ -1,0 +1,80 @@
+{
+ "point": {
+  "name": "Bengaluru",
+  "lat": 12.97194,
+  "lng": 77.59369,
+  "country": "India"
+ },
+ "weather": [
+  {
+   "date": "2026-12-16",
+   "hi": 31,
+   "lo": 16,
+   "code": 3
+  },
+  {
+   "date": "2026-12-17",
+   "hi": 31,
+   "lo": 15,
+   "code": 2
+  }
+ ],
+ "places": [
+  {
+   "name": "Bangalore Club",
+   "sub": "Private members' club in Bangalore, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/56/Bangalore_Club_logo.jpg/500px-Bangalore_Club_logo.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 12.96671389,
+   "lng": 77.597475
+  },
+  {
+   "name": "Visvesvaraya Industrial and Technological Museum",
+   "sub": "Science museum in Bangalore, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fa/Visvesvaraya_Industrial_and_Technological_Museum%2C_Bangalore_%282025%29_02.jpg/500px-Visvesvaraya_Industrial_and_Technological_Museum%2C_Bangalore_%282025%29_02.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 12.9751,
+   "lng": 77.5964
+  },
+  {
+   "name": "Vidhana Soudha",
+   "sub": "Seat of legislature of Karnataka State",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ce/Lighting_of_Vidhana_Soudha.jpg/500px-Lighting_of_Vidhana_Soudha.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 12.9796,
+   "lng": 77.5906
+  },
+  {
+   "name": "University of Visvesvaraya College of Engineering",
+   "sub": "Government engineering college in Bangalore, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/74/UVCE_Main_Building.jpg/500px-UVCE_Main_Building.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 12.97527778,
+   "lng": 77.58666667
+  },
+  {
+   "name": "M. Chinnaswamy Stadium",
+   "sub": "Cricket stadium in Bengaluru, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/52/Chinnaswamy_Stadium.jpg/500px-Chinnaswamy_Stadium.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 12.97888889,
+   "lng": 77.59944444
+  },
+  {
+   "name": "Karnataka High Court",
+   "sub": "High Court for Indian state of Karnataka",
+   "photoUrl": null,
+   "lat": 12.9779,
+   "lng": 77.5926
+  },
+  {
+   "name": "Bishop Cotton Boys' School",
+   "sub": "All-boys school in India",
+   "photoUrl": null,
+   "lat": 12.96861111,
+   "lng": 77.59877778
+  },
+  {
+   "name": "Sree Kanteerava Stadium",
+   "sub": "Sports stadium in Bengaluru, India",
+   "photoUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/61/Sree_Kanteerava_Stadium.jpg/500px-Sree_Kanteerava_Stadium.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+   "lat": 12.9697,
+   "lng": 77.5934
+  }
+ ]
+}

@@ -1,0 +1,78 @@
+{
+ "source": "LetsFG flight searches saved by the /book flow, traveldesk.db bookings.details",
+ "offers": [
+  {
+   "booking_id": 38,
+   "search_id": "ws_5174a198d51e4158",
+   "offer_id": "wo_210bd2a4fcc6",
+   "airline": "AI",
+   "airline_name": "Air India",
+   "depart_at": "2026-12-30T05:55",
+   "arrive_time": "11:30",
+   "stops": 0,
+   "via": [],
+   "price": 68888.0,
+   "currency": "INR",
+   "summary": "Air India DEL-LHR · 30 Dec 05:55 DEL → 11:30 LHR · nonstop"
+  },
+  {
+   "booking_id": 43,
+   "search_id": "ws_1258987235d84a40",
+   "offer_id": "wo_2272647baa49",
+   "airline": "AI",
+   "airline_name": "Air India",
+   "depart_at": "2026-12-04T05:55",
+   "arrive_time": null,
+   "stops": 0,
+   "via": [],
+   "price": 62632.0,
+   "currency": "INR",
+   "summary": "Air India · 04 Dec 05:55 DEL → LHR · nonstop"
+  },
+  {
+   "booking_id": 44,
+   "search_id": "ws_4983cc6eaf8c4e3f",
+   "offer_id": "wo_17ce1b564ba2",
+   "airline": "AI",
+   "airline_name": "Air India",
+   "depart_at": "2026-12-05T13:45",
+   "arrive_time": null,
+   "stops": 0,
+   "via": [],
+   "price": 62744.0,
+   "currency": "INR",
+   "summary": "Air India · 05 Dec 13:45 DEL → LHR · nonstop"
+  },
+  {
+   "booking_id": 48,
+   "search_id": "ws_4983cc6eaf8c4e3f",
+   "offer_id": "wo_56d97b0d4052",
+   "airline": "6E",
+   "airline_name": "IndiGo",
+   "depart_at": "2026-12-05T08:45",
+   "arrive_time": null,
+   "stops": 2,
+   "via": [
+    "BOM",
+    "IST"
+   ],
+   "price": 42926.0,
+   "currency": "INR",
+   "summary": "IndiGo · 05 Dec 08:45 DEL → BOM → IST → LHR · 2 stops"
+  },
+  {
+   "booking_id": 50,
+   "search_id": "ws_14c4650f42824cea",
+   "offer_id": "wo_0db2d99245b3",
+   "airline": "AI",
+   "airline_name": "Air India",
+   "depart_at": "2026-11-29T14:55",
+   "arrive_time": null,
+   "stops": 0,
+   "via": [],
+   "price": 118445.0,
+   "currency": "INR",
+   "summary": "Air India · 29 Nov 14:55 DEL → LHR · nonstop"
+  }
+ ]
+}

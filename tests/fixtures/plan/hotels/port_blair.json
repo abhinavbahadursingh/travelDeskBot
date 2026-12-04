@@ -1,0 +1,680 @@
+{
+ "source": "LetsFG hotel search saved by the planner, traveldesk.db trips.id=0NMxNrLTNf1w",
+ "searched_at": 1796365231,
+ "city": {
+  "city_id": 133556,
+  "city_name": "Port Blair, Andaman And Nicobar, India"
+ },
+ "check_in": "2026-12-05",
+ "check_out": "2026-12-07",
+ "adults": 2,
+ "currency": "INR",
+ "rates": [
+  {
+   "hotel": {
+    "hotel_code": 1824996,
+    "name": "Sunnyvale Andaman",
+    "stars": 3,
+    "address": "Noor Manzil, Opposite Fire Brigade, Near Marine Gate",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.673968,
+    "lon": 92.738897,
+    "guest_rating": 4.6,
+    "review_count": 228,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "breakfast",
+     "outdoor",
+     "parking",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/26000000/25020000/25016200/25016145/a3adb5c2_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "STANDARD, DOUBLE BED",
+    "board": "Breakfast",
+    "price": 4242.07,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "bed": "Double bed",
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "543889dbe45003932c35a6c32a140d2a"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1817485,
+    "name": "Andaman Ocean Breeze",
+    "stars": 2,
+    "address": "Opp Airtel Tower, ShadipurPort Blair 744106Andaman and Nicobar Islands",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.66192,
+    "lon": 92.74937,
+    "guest_rating": 4.5,
+    "review_count": 375,
+    "chain": "Independent",
+    "amenities": [
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "laundry",
+     "outdoor",
+     "parking",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/30000000/29510000/29502700/29502634/14bc4542_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Ocean View Room",
+    "board": "Breakfast",
+    "price": 5046.89,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "b8edecbc38fdc9911d7224e43cbe6325"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1369218,
+    "name": "Aashiaanaa Residency Inn",
+    "stars": 3,
+    "address": "Near Marine Dockyard Marine Hill, Andaman and Nicobar Islands",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.674795,
+    "lon": 92.738091,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "Independent",
+    "amenities": [
+     "breakfast",
+     "parking"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/32000000/31760000/31753800/31753729/a9805f30_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "standard ac(City view)",
+    "board": "Room Only",
+    "price": 3308.36,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "c26fa22c868d09c09ef0adc6f1d536c1"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1631215,
+    "name": "Hotel King Safire",
+    "stars": 3,
+    "address": "Nayagaon Rd Doctors Colony Nayagaon, Doctors ColonyNayagaonPort Blair 744105",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.655429,
+    "lon": 92.743341,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "Independent",
+    "amenities": [
+     "bar",
+     "breakfast",
+     "parking"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/28000000/27570000/27561000/27560975/93a155cf_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "DELUXE, KING BED",
+    "board": "Room Only",
+    "price": 8355.25,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "50106445b7d469d77afd29da1336ad96"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1136509,
+    "name": "Hotel TSG Grand",
+    "stars": 3,
+    "address": "Great Andaman Trunk Road, Dollygunj, ",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.636205,
+    "lon": 92.724149,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "bar",
+     "business",
+     "parking",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/43000000/42390000/42386500/42386490/76307df0_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "deluxe room",
+    "board": "Breakfast",
+    "price": 9760.68,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "666fa598885f21db091776e84ef16f83"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1516625,
+    "name": "The Oceanus Resort Port Blair",
+    "stars": 3,
+    "address": "The Oceanus Resort Kodiyaghat Near Chidiyatapu South Andaman, Near ChidiyatapuPort Blair 744105Andaman & Nicobar Islands",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.534188,
+    "lon": 92.724609,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "",
+    "amenities": [
+     "accessibility",
+     "family",
+     "restaurant",
+     "wifi"
+    ],
+    "images": [
+     "https://pix8.agoda.net/hotelImages/785514/-1/8ed08157a3df4c92ea60e8496aa2d8c4.jpg?ce=0&s=312x"
+    ]
+   },
+   "offer": {
+    "room": "Standard AC Room",
+    "board": "Breakfast",
+    "price": 10373.96,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "6e8d0b265136f66df782c548378afdef"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1853257,
+    "name": "Hotel Marina Manor",
+    "stars": 3,
+    "address": "Opposite yes bank  Junglighat Port Blair, ",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.659794,
+    "lon": 92.731694,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "Independent",
+    "amenities": [
+     "parking",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/31000000/30080000/30075700/30075660/65629bf2_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Room, 1 King Bed, Non Smoking",
+    "board": "Room Only",
+    "price": 10392.05,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Partially-Refundable",
+    "max_occupancy": 3,
+    "bed": "1 King Bed",
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "37b9e710a2feec7e6eab2c176f3a500a"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1096098,
+    "name": "Hotel Shompen",
+    "stars": 3,
+    "address": "2 Middle Point , Opposite bengali Club, ",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.66496,
+    "lon": 92.739344,
+    "guest_rating": 3.7,
+    "review_count": 829,
+    "chain": "Independent",
+    "amenities": [
+     "bar",
+     "breakfast",
+     "outdoor",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/16000000/15670000/15666800/15666798/57c73a85_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Sea View",
+    "board": "Breakfast",
+    "price": 9131.8,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "d3816b6951e60782a4714b8fe8681a4f"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1507361,
+    "name": "The Shelter at Sea",
+    "stars": 2,
+    "address": "4 Shahid Road, DignabadPort Blair 744101Andaman Islands",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.6752,
+    "lon": 92.745,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "",
+    "amenities": [
+     "accessibility",
+     "restaurant",
+     "wifi"
+    ],
+    "images": [
+     "https://pix8.agoda.net/hotelImages/720/720569/720569_14120817240023838724.jpg?s=312x"
+    ]
+   },
+   "offer": {
+    "room": "DELUXE, DOUBLE BED",
+    "board": "Breakfast",
+    "price": 5194.56,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "0d43fad84504491639a9f34febed42ad"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1286409,
+    "name": "Hotel Sentinel",
+    "stars": 4,
+    "address": "Phoenix Baysouth Andaman Island, Port Blair 744101Andamans District",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.670977,
+    "lon": 92.735259,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "Independent",
+    "amenities": [
+     "bar",
+     "breakfast",
+     "outdoor",
+     "parking",
+     "pool",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/10000000/9810000/9807600/9807556/0747967d_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Double room Queen bed - Premier",
+    "board": "Breakfast",
+    "price": 23819.05,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "bed": "Queen",
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "1e4eea9a1be7c638f035a967750e2091"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1690540,
+    "name": "Keys Select Hotel Aqua Green",
+    "stars": 4,
+    "address": "Opp. to Airport Gate, Lamba Line, Junglighat, Sri Vijaya Puram, Andaman and Nicobar Islands 744103, ",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.650165,
+    "lon": 92.731435,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "Lemon Tree",
+    "amenities": [
+     "bar",
+     "breakfast",
+     "business",
+     "parking",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/22000000/21560000/21557100/21557004/2b747326_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Superior Room",
+    "board": "Breakfast",
+    "price": 25945.63,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 10,
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "cc59a59b14f074d6f4b7dc9d41ef9b7c"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1823750,
+    "name": "Hotel Mansha Regency",
+    "stars": 3,
+    "address": "Opp. Secondary School, Dilanipur",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.66872,
+    "lon": 92.73014,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "business",
+     "gym",
+     "parking",
+     "pool",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/28000000/27060000/27054500/27054439/a37ad58e_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Double Room, Accessible, Non Smoking",
+    "board": "Breakfast",
+    "price": 20986.25,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "41a9d4f38eccbb84ed969fefb1687222"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1825373,
+    "name": "Sunrise Beach Resort",
+    "stars": 3,
+    "address": "Vijay Nagar, ",
+    "city": "Havelock Island",
+    "country": "India",
+    "lat": 12.021665,
+    "lon": 93.006168,
+    "guest_rating": 3.2,
+    "review_count": 56,
+    "chain": "Independent",
+    "amenities": [
+     "breakfast",
+     "family",
+     "outdoor",
+     "parking",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/25000000/24300000/24297200/24297142/ebe2fbaf_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Room,1 Double Bed",
+    "board": "Breakfast",
+    "price": 19185.77,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "bed": "Double",
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "a327236bb9b9d3e002131d12d7c9e805"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1096129,
+    "name": "Sinclairs Bayview Port Blair",
+    "stars": 3,
+    "address": "South Point, ",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.670018,
+    "lon": 92.742849,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "family",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/3000000/2940000/2933600/2933527/013be422_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "premier family room(Ocean view)",
+    "board": "Breakfast",
+    "price": 28868.88,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "7324ed35d59370ca7409788667d29077"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1136507,
+    "name": "Seashell Port Blair",
+    "stars": 3,
+    "address": "Marine Hill, ",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.67462,
+    "lon": 92.74003,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "bar",
+     "business",
+     "entertainment",
+     "outdoor",
+     "parking",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/34000000/33770000/33760100/33760013/d7a0787e_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Room,1 Double Bed",
+    "board": "Breakfast",
+    "price": 30810.02,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 4,
+    "bed": "Double bed",
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "a26f189561831ac5fd4c9e6592dafd80"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1286446,
+    "name": "Welcomhotel By ITC Hotels, Port Blair",
+    "stars": 5,
+    "address": "Marine Hill, Port Blair, ",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.67582,
+    "lon": 92.73957,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "Welcom Heritage",
+    "amenities": [
+     "accessibility",
+     "air_conditioning",
+     "bar",
+     "breakfast",
+     "business",
+     "gym",
+     "laundry",
+     "outdoor",
+     "parking",
+     "pool",
+     "restaurant",
+     "safety",
+     "shuttle",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/7000000/6220000/6218700/6218624/5481c512_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Deluxe Room, 1 King Bed",
+    "board": "Breakfast",
+    "price": 53908.15,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 4,
+    "bed": "King bed",
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "e8c97c6e755944570296d86ba311f746"
+   }
+  },
+  {
+   "hotel": {
+    "hotel_code": 1136493,
+    "name": "Hotel Kings",
+    "stars": 3,
+    "address": "Haddo Main Road, ",
+    "city": "Port Blair",
+    "country": "India",
+    "lat": 11.67735,
+    "lon": 92.72291,
+    "guest_rating": null,
+    "review_count": null,
+    "chain": "Independent",
+    "amenities": [
+     "accessibility",
+     "breakfast",
+     "business",
+     "parking",
+     "spa",
+     "wifi"
+    ],
+    "images": [
+     "https://i.travelapi.com/lodging/97000000/96810000/96803000/96802967/45f99334_z.jpg"
+    ]
+   },
+   "offer": {
+    "room": "Standard Room,1 King Bed",
+    "board": "Breakfast",
+    "price": 4965.71,
+    "currency": "INR",
+    "refundable": false,
+    "free_cancellation_until": null,
+    "refund_pct": null,
+    "cancellation_policy": "Non-Refundable",
+    "max_occupancy": 2,
+    "bed": "King bed",
+    "session_id": "d89d03cd-04e7-46c4-bb69-ff826fc30bd2",
+    "combination_id_v2": "839870e28c006f2b8bb7b6911c240413"
+   }
+  }
+ ]
+}

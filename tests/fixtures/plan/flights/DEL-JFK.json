@@ -1,0 +1,19 @@
+{
+ "source": "LetsFG flight searches saved by the /book flow, traveldesk.db bookings.details",
+ "offers": [
+  {
+   "booking_id": 37,
+   "search_id": "ws_5e0988cde1ab46e3",
+   "offer_id": "wo_f6f620c7a454",
+   "airline": "AA",
+   "airline_name": "American Airlines",
+   "depart_at": "2026-11-20T23:55",
+   "arrive_time": null,
+   "stops": 0,
+   "via": [],
+   "price": 84232.0,
+   "currency": "INR",
+   "summary": "American Airlines · 20 Nov 23:55 DEL → JFK · nonstop"
+  }
+ ]
+}

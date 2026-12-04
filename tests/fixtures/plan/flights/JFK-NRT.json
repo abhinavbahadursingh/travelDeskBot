@@ -1,0 +1,21 @@
+{
+ "source": "LetsFG flight searches saved by the /book flow, traveldesk.db bookings.details",
+ "offers": [
+  {
+   "booking_id": 40,
+   "search_id": "ws_1ced504d31284cfa",
+   "offer_id": "wo_0df32765fa8c",
+   "airline": "OZ",
+   "airline_name": "Asiana Airlines",
+   "depart_at": "2027-01-01T00:30",
+   "arrive_time": null,
+   "stops": 1,
+   "via": [
+    "ICN"
+   ],
+   "price": 73974.0,
+   "currency": "INR",
+   "summary": "Asiana Airlines · 01 Jan 00:30 JFK → ICN → NRT · 1 stop"
+  }
+ ]
+}
