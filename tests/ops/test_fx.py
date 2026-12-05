@@ -44,3 +44,23 @@ def test_bad_rate_is_refused(ops_session, fx_api):
     fx_api["rate"] = 0
     with pytest.raises(fx.FxUnavailable):
         fx.to_inr(1, "EUR", date(2026, 11, 20))
+
+
+def test_default_api_is_frankfurters_current_address(monkeypatch):
+    # api.frankfurter.app only answers 301 now, and httpx doesn't follow redirects.
+    from traveldesk.ops.settings import OpsSettings
+
+    monkeypatch.delenv("FX_API_BASE", raising=False)
+    assert OpsSettings(_env_file=None).fx_api_base == "https://api.frankfurter.dev/v1"
+
+
+def test_fx_api_base_setting_is_the_address_used(ops_session, fx_api, monkeypatch):
+    from traveldesk.ops.settings import OpsSettings
+
+    seen = []
+    real_get = fx.httpx.get
+    monkeypatch.setattr(fx.httpx, "get", lambda url, **kw: (seen.append(url), real_get(url, **kw))[1])
+    monkeypatch.setenv("FX_API_BASE", "https://rates.example/v9/")
+    monkeypatch.setattr(fx, "get_settings", lambda: OpsSettings(_env_file=None))
+    fx.to_inr(1, "USD", date(2026, 11, 20))
+    assert seen == ["https://rates.example/v9/2026-11-20"]

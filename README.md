@@ -264,7 +264,8 @@ them, are not changed. Alembic only sees `ops_*` tables (its version table is
   times with no offset: each is read in its airport's time zone (`airportsdata`); an airport
   not in that table is left empty instead of being stored wrong.
 - Non-INR bookings are recorded in INR at the booking date's ECB rate (`FX_API_BASE`,
-  Frankfurter), with the original currency, amount and rate kept on the booking. If no rate
+  Frankfurter, default `https://api.frankfurter.dev/v1`; the UI dashboard reads the same
+  setting from this `.env` for AI cost in rupees), with the original currency, amount and rate kept on the booking. If no rate
   can be fetched, the `ledger_catchup` job (every 30 min) records it later.
 - Every booking is written as requests → bookings → ledger debit in **one transaction**, and
   every write is idempotent (unique supplier ref, ledger idempotency key, event dedupe key).

@@ -53,7 +53,9 @@ class OpsSettings(BaseSettings):
     ops_slack_channel: str = ""  # e.g. #travel-ops or its channel ID (C…)
 
     # Non-INR bookings are converted at the booking date's ECB rate from this API (ops.fx).
-    fx_api_base: str = "https://api.frankfurter.app"
+    # FX_API_BASE in .env; the UI's dashboard (server/api.ts) reads the same setting from this .env.
+    # (api.frankfurter.app now only redirects here, and httpx doesn't follow redirects.)
+    fx_api_base: str = "https://api.frankfurter.dev/v1"
     # The ledger catch-up job records completed bookings that couldn't be recorded at the time
     # (e.g. no FX rate yet), looking back this many days.
     ledger_catchup_days: int = 30
