@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.traveldesk.bot</string>
+  <!-- Template: scripts/install-launchd.sh fills in __TRAVELDESK_HOME__ (the project folder)
+       and installs the result into ~/Library/LaunchAgents. Don't copy this file there as is. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__TRAVELDESK_HOME__/.venv/bin/python</string>
+    <string>-m</string>
+    <string>traveldesk</string>
+  </array>
+  <key>WorkingDirectory</key><string>__TRAVELDESK_HOME__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PYTHONPATH</key><string>__TRAVELDESK_HOME__/src</string>
+    <key>TRAVELDESK_HOME</key><string>__TRAVELDESK_HOME__</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>__TRAVELDESK_HOME__/bot.log</string>
+  <key>StandardErrorPath</key><string>__TRAVELDESK_HOME__/bot.log</string>
+</dict>
+</plist>

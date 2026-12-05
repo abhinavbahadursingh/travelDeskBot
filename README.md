@@ -37,7 +37,7 @@ and can be sent pay links.
 | `src/traveldesk/ops/` | Ledger, watchdog, digest, group booking, GST, invoices, scheduler (see below) |
 | `src/traveldesk/config.py` | Reads `.env` and `travellers.json` from the project root |
 | `migrations/` | Alembic migrations for the `ops_*` tables |
-| `deploy/launchd/` | `launchd` plists for the bot and the ops scheduler |
+| `deploy/launchd/` | `launchd` plist templates for the bot and the ops scheduler (install with `scripts/install-launchd.sh`) |
 | `tests/` | pytest, no network |
 | `travellers.example.json` | Slack user → traveller profile |
 
@@ -149,13 +149,22 @@ Tests never call Slack, Claude or LetsFG and never read the real `.env` or
 
 ## 5. Keep it running 24/7
 
+Two launchd services keep the bot (`com.traveldesk.bot`) and the ops scheduler
+(`com.traveldesk.ops`) running and restart them if they stop. Their plists are templates
+(`deploy/launchd/*.plist.template`) with no paths in them; the install script fills in the
+project folder and installs them:
+
 ```bash
-# the plists contain absolute paths — edit them if the project moves
-cp deploy/launchd/com.traveldesk.bot.plist deploy/launchd/com.traveldesk.ops.plist ~/Library/LaunchAgents/
-launchctl load ~/Library/LaunchAgents/com.traveldesk.bot.plist
-launchctl load ~/Library/LaunchAgents/com.traveldesk.ops.plist
+scripts/install-launchd.sh --dry-run   # see the plists it would install; changes nothing
+scripts/install-launchd.sh             # install both and (re)start them
+scripts/install-launchd.sh bot         # only one of them
 launchctl kickstart -k gui/$(id -u)/com.traveldesk.bot   # restart after a .env change
 ```
+
+The project folder is `TRAVELDESK_HOME` if set, otherwise the folder the script is in. After
+moving the project, run the script again from the new place. **The bot starts live:** check
+`DRY_RUN` in `.env` first. To stop and remove a service:
+`launchctl bootout gui/$(id -u)/com.traveldesk.bot && rm ~/Library/LaunchAgents/com.traveldesk.bot.plist`.
 
 ## How the flow behaves
 
@@ -332,8 +341,7 @@ python -m traveldesk.ops.scheduler --once ledger_catchup  # record completed boo
 Keep it running with launchd, like the bot (logs to `ops.log`):
 
 ```bash
-cp deploy/launchd/com.traveldesk.ops.plist ~/Library/LaunchAgents/
-launchctl load ~/Library/LaunchAgents/com.traveldesk.ops.plist
+scripts/install-launchd.sh ops   # see "Keep it running 24/7" above
 ```
 
 Jobs never overlap (`max_instances=1`), missed runs collapse into one, and every job is
