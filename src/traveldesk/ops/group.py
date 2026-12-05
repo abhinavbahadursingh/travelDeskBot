@@ -62,7 +62,6 @@ CONFIRM_ACTION = "ops_group_confirm"
 CANCEL_ACTION = "ops_group_cancel"
 RETRY_ACTION = "ops_group_retry"
 APPROVE_ACTION = "ops_group_book_at"  # [Book at ₹X] after a price change
-MAX_GROUP = 20
 
 _MENTION = re.compile(r"<@([UW][A-Z0-9]+)(?:\|[^>]*)?>")
 _PLAIN_AT = re.compile(r"(?<![\w<@.])@([A-Za-z][\w.\-]+)")
@@ -260,10 +259,12 @@ def start(client: Any, requester: str, text: str, channel: str, *, deps: Deps, p
             "To book just for yourself, send the request without @mentions.",
         )
         return False
-    if len(r.slack_ids) > MAX_GROUP:
+    from traveldesk import config  # GROUP_MAX in .env, shared with the /book page
+
+    if len(r.slack_ids) > config.GROUP_MAX:
         client.chat_postMessage(
             channel=channel,
-            text=f"That's {len(r.slack_ids)} travellers; the limit is {MAX_GROUP} per request.",
+            text=f"That's {len(r.slack_ids)} travellers; the limit is {config.GROUP_MAX} per request.",
         )
         return False
     first = client.chat_postMessage(

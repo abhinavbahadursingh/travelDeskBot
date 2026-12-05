@@ -167,9 +167,6 @@ def confirm_and_book(
     return row_id
 
 
-MAX_GROUP = 9  # LetsFG's per-search passenger ceiling; also keeps one click's blast radius small
-
-
 def book_group(search: Search, offer_id: str, admin: str, members: list, slack_client=None) -> list[dict]:
     """A travel admin books the chosen flight for several travellers from travellers.json.
 
@@ -194,8 +191,8 @@ def book_group(search: Search, offer_id: str, admin: str, members: list, slack_c
     people = list(dict.fromkeys(str(m) for m in members or [] if m))
     if not people:
         raise BookingError(400, "Choose at least one traveller.")
-    if len(people) > MAX_GROUP:
-        raise BookingError(400, f"Book at most {MAX_GROUP} travellers at once.")
+    if len(people) > config.GROUP_MAX:  # GROUP_MAX in .env, shared with Slack group booking
+        raise BookingError(400, f"Book at most {config.GROUP_MAX} travellers at once.")
     listed = config.refresh_travellers()
     unknown = [p for p in people if p not in listed]
     if unknown:

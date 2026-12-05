@@ -117,6 +117,14 @@ PLAN_HOTEL_GAP_HOURS = float(_opt("PLAN_HOTEL_GAP_HOURS", "24"))
 # Seconds each planning step (flights, stays, destination) may take before it is reported as failed.
 PLAN_STEP_TIMEOUT = float(_opt("PLAN_STEP_TIMEOUT", "150"))
 
+# Most travellers one group booking may cover: /book (a travel admin picks people) and
+# Slack (`/traveldesk … for @asha @ravi`). Each traveller gets their own one-passenger
+# booking; the cap keeps what one click can set off small. The /book page asks the web
+# service for it (GET /api/book/limits), so it is only set here.
+GROUP_MAX = int(_opt("GROUP_MAX", "12"))
+if GROUP_MAX < 1:
+    raise SystemExit("GROUP_MAX in .env must be 1 or more")
+
 # A relative DATABASE_PATH is relative to the project root.
 DATABASE_PATH = str(BASE / _opt("DATABASE_PATH", "traveldesk.db"))
 

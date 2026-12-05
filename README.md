@@ -211,6 +211,7 @@ launchctl kickstart -k gui/$(id -u)/com.traveldesk.bot   # restart after a .env 
 | `MAX_PRICE` | no | — | Hard cap per person |
 | `DRY_RUN` | no | `true` | Flip only for a watched live test |
 | `TRAVEL_ADMIN_SLACK_IDS` | no | — | Hand-offs; only admins can book for others |
+| `GROUP_MAX` | no | `12` | Most travellers per group booking, in Slack and on `/book` (the page reads it from `GET /api/book/limits`) |
 | `PAYMENT_APPROVER_SLACK_IDS` | no | traveller | Who gets pay links |
 | `PAY_LINK_TIMEOUT_MINUTES` | no | `60` | |
 | `PAYMENT_BACKUP_APPROVER_SLACK_IDS` | no | travel admins | Get an unpaid link at `PAY_ESCALATE_AT` |
@@ -424,6 +425,8 @@ will be filled automatically (TODO in `ops/supplier/tbo.py`).
 
 - **Who:** only travel admins (`TRAVEL_ADMIN_SLACK_IDS`) can book for others. Anyone else gets
   "ask a travel admin". Requests without @mentions keep the normal single-person flow.
+- **How many:** at most `GROUP_MAX` travellers per request (default 12). The same limit
+  applies to group booking on the `/book` page.
 - **Slack setting:** turn on **Escape channels, users, and links** for `/traveldesk`
   (Slash Commands → edit). Without it Slack sends `@asha` as plain text and the bot asks
   you to fix the setting. DMs to the bot always carry real mentions.

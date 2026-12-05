@@ -5,6 +5,8 @@
                                        as header X-User-Session on every other /api/book call
   POST /api/book/logout
   GET  /api/book/travellers            people in travellers.json (+ `username`: their Slack name)
+  GET  /api/book/limits                {group_max}  most travellers one group booking may cover
+                                       (GROUP_MAX in .env); the page's traveller picker uses it
   POST /api/book/searches              {user, text, trip?, hotel?} → 202 {id, status: "running"}
                                        trip: {trip_type, return_date | return_in_days,
                                        return_time_pref, flex_days}; set fields win over the text
@@ -53,7 +55,7 @@ from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from traveldesk import timing
+from traveldesk import config, timing
 from traveldesk.booking import trip
 from traveldesk.plan import service as plan_service
 from traveldesk.web import admin, admin_auth, admin_drafts, booking, plan_api, user_auth
@@ -77,6 +79,7 @@ class Api:
         self.slack_client = slack_client
         self.routes: list[tuple[str, re.Pattern, Callable[..., Response]]] = [
             ("GET", re.compile(r"^/api/book/travellers$"), self.list_travellers),
+            ("GET", re.compile(r"^/api/book/limits$"), self.limits),
             ("POST", re.compile(r"^/api/book/login$"), self.user_login),
             ("POST", re.compile(r"^/api/book/searches$"), self.start_search),
             ("GET", re.compile(r"^/api/book/searches/([\w-]+)$"), self.get_search),
@@ -138,6 +141,9 @@ class Api:
 
     def list_travellers(self, _m, _body) -> Response:
         return 200, booking.travellers()
+
+    def limits(self, _m, _body) -> Response:
+        return 200, {"group_max": config.GROUP_MAX}
 
     def user_login(self, _m, body) -> Response:
         return 200, user_auth.login(body)

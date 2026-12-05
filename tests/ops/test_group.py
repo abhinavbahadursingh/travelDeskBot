@@ -197,10 +197,20 @@ def test_plain_at_names_get_setup_hint(ops_session):
     assert "Escape channels, users, and links" in slack.posts[0]["text"]
 
 
-def test_too_many_travellers(ops_session):
-    text = "DEL BOM " + " ".join(f"<@U{i:03d}>" for i in range(21))
+def test_too_many_travellers(ops_session, monkeypatch):
+    from traveldesk import config
+
+    monkeypatch.setattr(config, "GROUP_MAX", 3)  # GROUP_MAX in .env, shared with /book
+    text = "DEL BOM " + " ".join(f"<@U{i:03d}>" for i in range(4))
     slack = Slack()
     assert group.start(slack, ADMIN, text, "D1", deps=deps(), policy=policy()) is False
+    assert "That's 4 travellers; the limit is 3 per request." in slack.posts[-1]["text"]
+
+
+def test_default_group_limit_is_12():
+    from traveldesk import config
+
+    assert config.GROUP_MAX == 12  # tests run without GROUP_MAX set
 
 
 def test_pick_failure_is_reported(ops_session):

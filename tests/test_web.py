@@ -708,6 +708,23 @@ def test_group_refuses_unknown_people_and_skips_duplicates(client, group):
     db.update(first["booking_id"], status="cancelled")
 
 
+def test_group_is_capped_at_group_max(client, group, monkeypatch):
+    from traveldesk import config
+
+    monkeypatch.setattr(config, "GROUP_MAX", 2)  # GROUP_MAX in .env, shared with Slack group booking
+    with pytest.raises(BookingError) as e:
+        web_booking.book_group(done_search(), "B", ADMIN, [ADMIN, MATE, NEW], slack_client=client)
+    assert e.value.status == 400 and e.value.message == "Book at most 2 travellers at once."
+
+
+def test_limits_endpoint_gives_the_page_group_max(http, monkeypatch):
+    from traveldesk import config
+
+    assert call(http, "GET", "/api/book/limits") == (200, {"group_max": config.GROUP_MAX})
+    monkeypatch.setattr(config, "GROUP_MAX", 5)
+    assert call(http, "GET", "/api/book/limits") == (200, {"group_max": 5})
+
+
 def test_http_group_booking(http, group):
     status, job = call(http, "POST", "/api/book/searches", {"user": ADMIN, "text": "DEL to BOM 5 Dec"})
     for _ in range(200):
