@@ -51,14 +51,33 @@ def test_abroad_uses_that_country_and_unknown_countries_are_quiet():
 
 
 def test_every_row_has_a_source_or_is_listed_for_a_hand_check():
-    assert len(sights.SIGHTS) == 20
-    for r in sights.SIGHTS:
-        assert r["last_checked"] == sights.CHECKED
+    original = sights.SIGHTS[:20]  # Lalbagh's row was checked again on PILGRIM_ADDED
+    for r in original:
         if r["status"] == "unverified":
-            assert not r["source"] and r["note"]
+            assert not r["source"] and r["note"] and not r["verified"]
         else:
-            assert r["source"].startswith("https://") and r["by"] and r["quote"]
-    assert len(sights.unverified()) == 13
+            assert r["source"].startswith("https://") and r["by"] and r["quote"] and r["verified"]
+    pilgrim = sights.SIGHTS[20:]
+    assert len(pilgrim) == 13
+    for r in pilgrim:  # candidate times only: each one names where to check it
+        assert not r["verified"] and r["note"]
+        assert r["source"].startswith("https://") or r["status"] == "unverified"
+        if r["hours"]:
+            assert "TODO-VERIFY" in r["note"]
+    assert len(sights.unverified()) == 12 + 13  # Lalbagh is now checked
+    assert sights.timing_note(sights.find("Lalbagh")) == "Open daily"
+
+
+def test_unverified_times_never_reach_the_plan():
+    kashi = sights.find("Kashi Vishwanath darshan")
+    assert kashi["hours"] and not kashi["verified"]
+    assert sights.timing_note(kashi) == "Check timings"
+    shut = {**sights.find("Elephanta Caves"), "verified": False}
+    assert not sights.closed_on(shut, "2026-12-14")  # a Monday, but not checked
+    checked = {**kashi, "verified": True}
+    assert sights.timing_note(checked).startswith("Mangala aarti") and "Shravan" in sights.timing_note(
+        checked
+    )
 
 
 def test_find_and_closed_on():

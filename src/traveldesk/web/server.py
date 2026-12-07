@@ -34,6 +34,9 @@ Admin panel (sign in, then send header X-Admin-Session; see web/admin.py, admin_
 
 Trip planner (Plan a trip): /api/plan…, see web/plan_api.py.
 
+Packages (open, read-only): GET /api/packages?type=&tags=&destination=&month=,
+GET /api/packages/<slug>. See web/packages_api.py.
+
 Activity (admin): GET /api/admin/activity?after=&before=&kind=&level=&service=&process=&q=&limit=
   → {events (newest first), latest, last_hour (per service), processes}. See traveldesk/activity.py.
 
@@ -75,6 +78,7 @@ from traveldesk.web import (
     admin_drafts,
     booking,
     digilocker,
+    packages_api,
     plan_api,
     user_auth,
     user_id_files,
@@ -120,6 +124,7 @@ class Api:
             ("PUT", _ADMIN_ONE, self.admin_update),
             ("DELETE", _ADMIN_ONE, self.admin_delete),
             *plan_api.routes(),
+            *packages_api.routes(),
         ]
 
     def handle(self, method: str, path: str, body: dict, headers=None) -> Response:

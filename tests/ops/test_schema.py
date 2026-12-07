@@ -18,6 +18,7 @@ OPS_TABLES = {
     "ops_segments_snapshot",
     "ops_ledger",
     "ops_events",
+    "ops_packages",
 }
 
 

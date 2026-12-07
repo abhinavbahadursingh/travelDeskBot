@@ -355,3 +355,36 @@ class FxRate(Base):
     rate_date: Mapped[date] = mapped_column(Date)  # the day the rate was published
     source: Mapped[str] = mapped_column(String(64))
     fetched_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class PackageType(enum.StrEnum):
+    HOLIDAY = "holiday"
+    PILGRIMAGE = "pilgrimage"
+
+
+class Package(Base):
+    """A curated, ready-made planner request (traveldesk.packages). Not a bundled booking:
+    it holds no price and books nothing itself. "Plan this trip" sends its text to the
+    planner, which prices it live and books each part on its own."""
+
+    __tablename__ = "ops_packages"
+    __table_args__ = (CheckConstraint("nights >= 1 AND nights <= 60", name="nights_range"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    destination: Mapped[str] = mapped_column(String(120), index=True)
+    type: Mapped[PackageType] = mapped_column(_enum(PackageType, "package_type"))
+    # {"inclusions": [...], "amenities": [...], "meal_plan": [...], "accessibility": [...], "season": [...]}
+    tags: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    nights: Mapped[int] = mapped_column(Integer)
+    best_months: Mapped[list[int]] = mapped_column(JSON, default=list)  # 1 = January … 12
+    # Seasonal packages (Char Dham): the dates it can be planned for, set each year. NULL = all year.
+    seasonal_open: Mapped[date | None] = mapped_column(Date)
+    seasonal_close: Mapped[date | None] = mapped_column(Date)
+    planner_request: Mapped[str] = mapped_column(Text)  # what the planner is asked, in plain words
+    planner_settings: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)

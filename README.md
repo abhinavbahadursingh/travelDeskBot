@@ -244,6 +244,27 @@ the authorization code are never logged.
   against the API spec in your partner agreement. They follow DigiLocker's
   published partner API, but have only been tested against a local fake.
 
+## Holiday and pilgrimage packages (`/packages`)
+
+A package is a curated, tagged, ready-made planner request. It is **not** a bundled
+booking and stores **no price**: LetsFG books a flight and a hotel separately and
+refuses the second one for the same traveller for 24 hours (EU package-travel law,
+`clients/letsfg_rest.py`). "Plan this trip" puts the package's text in the `/plan`
+box, and the usual flow takes over: questions → plan (priced live) → lock → cart → checkout.
+
+- Table `ops_packages` (migration 0008, `ops/models.py` `Package`); logic in `traveldesk/packages.py`.
+- Read API, open, no sign-in: `GET /api/packages?type=&tags=a,b&destination=&month=` and
+  `GET /api/packages/<slug>` (`web/packages_api.py`). Seasonal packages out of season come
+  back under `upcoming` with `season.opensIn`.
+- Create/update for now: `python scripts/seed_packages.py` (upserts `packages_seed.py` by
+  slug; `--list`, `--delete SLUG`). Run `alembic upgrade head` first.
+- Char Dham's `seasonal_open`/`seasonal_close` are placeholders: set them each year to the
+  dates the temple committees announce.
+- Package text (request + settings) is capped at 210 characters so the traveller has room
+  in the 300-character `/plan` box for where from and when.
+- Temple times live in `plan/sights.py`. Rows with `verified=False` are candidates for a
+  person to check; the planner shows "Check timings" for them and ignores their closed days.
+
 ## Safety switches
 
 - `DRY_RUN=true` — search and pick only; nothing is booked.
