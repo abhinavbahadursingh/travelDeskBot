@@ -34,6 +34,17 @@ Admin panel (sign in, then send header X-Admin-Session; see web/admin.py, admin_
 
 Trip planner (Plan a trip): /api/plan…, see web/plan_api.py.
 
+Activity (admin): GET /api/admin/activity?after=&before=&kind=&level=&service=&process=&q=&limit=
+  → {events (newest first), latest, last_hour (per service), processes}. See traveldesk/activity.py.
+
+ID's page: GET|POST /api/ids, PUT|DELETE /api/ids/<id> — the signed-in traveller's
+own ID documents, encrypted; numbers never come back. See web/user_ids.py.
+Uploaded copies: POST /api/ids/<id>/files, GET|DELETE /api/ids/<id>/files/<fid>
+(owner only, ≤5 MB, PDF/JPEG/PNG/WebP). See web/user_id_files.py.
+
+Verification page (DigiLocker): /api/digilocker/{status,link,callback} and
+GET|POST /api/fetch-ids, POST /api/fetch-ids/save. See web/digilocker.py.
+
 A 409 with `needs` means passenger details are missing: `needs.fields` is the form
 to show; send the typed values back as `details`. A 422 has `field_errors`.
 
@@ -55,10 +66,20 @@ from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from traveldesk import config, timing
+from traveldesk import activity, config, timing
 from traveldesk.booking import trip
 from traveldesk.plan import service as plan_service
-from traveldesk.web import admin, admin_auth, admin_drafts, booking, plan_api, user_auth
+from traveldesk.web import (
+    admin,
+    admin_auth,
+    admin_drafts,
+    booking,
+    digilocker,
+    plan_api,
+    user_auth,
+    user_id_files,
+    user_ids,
+)
 from traveldesk.web.searches import FOLLOW_UP_STATUSES, SearchStore, follow_up_text
 
 log = logging.getLogger("traveldesk.web")
@@ -93,6 +114,7 @@ class Api:
             ("POST", re.compile(r"^/api/book/bookings/(\d+)/return-leg$"), self.return_leg),
             ("POST", re.compile(r"^/api/admin/login$"), self.admin_login),
             ("GET", _ADMIN_LIST, self.admin_list),
+            ("GET", re.compile(r"^/api/admin/activity$"), self.admin_activity),
             ("POST", _ADMIN_LIST, self.admin_create),
             ("GET", _ADMIN_ONE, self.admin_get),
             ("PUT", _ADMIN_ONE, self.admin_update),
@@ -107,6 +129,10 @@ class Api:
             return 200, user_auth.logout(headers)
         if path == "/api/admin/draft":
             return self._draft(method, body, headers)
+        if path == "/api/ids" or path.startswith("/api/ids/"):
+            return self._ids(method, path, body, headers)
+        if digilocker.handles(path):
+            return digilocker.handle(method, path, body, headers)
         for m, pattern, fn in self.routes:
             if (match := pattern.match(path)) and m == method:
                 try:
@@ -137,6 +163,16 @@ class Api:
                 return 200, admin_drafts.delete(who)
         except booking.BookingError as e:
             return e.status, {"error": e.message, **e.extra}
+        return 404, {"error": "Not found"}
+
+    def _ids(self, method: str, path: str, body: dict, headers) -> Response:
+        """The ID's page: always the signed-in traveller's own IDs."""
+        for m, pattern, fn in (*user_ids.routes(), *user_id_files.routes()):
+            if (match := pattern.match(path)) and m == method:
+                try:
+                    return fn(match, body, headers)
+                except booking.BookingError as e:
+                    return e.status, {"error": e.message, **e.extra}
         return 404, {"error": "Not found"}
 
     def list_travellers(self, _m, _body) -> Response:
@@ -239,6 +275,10 @@ class Api:
     def admin_login(self, _m, body) -> Response:
         return 200, admin_auth.login(body)
 
+    def admin_activity(self, _m, body) -> Response:
+        """The /activity page: API calls, model calls and logged steps (traveldesk/activity.py)."""
+        return 200, activity.read(body)
+
     def admin_list(self, _m, _body) -> Response:
         return 200, admin.list_travellers()
 
@@ -321,13 +361,16 @@ def _details(body: dict) -> dict | None:
 
 def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
-        def _send(self, status: int, payload) -> None:
+        def _send(self, status: int, payload, extra: dict | None = None) -> None:
             self._status = status
-            data = json.dumps(payload, ensure_ascii=False).encode()
+            data = b"" if status in (301, 302, 303) else json.dumps(payload, ensure_ascii=False).encode()
             self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            if data:
+                self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            for k, v in (extra or {}).items():  # Location, Set-Cookie (web/digilocker.py)
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(data)
 
@@ -369,7 +412,14 @@ def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
                 body = {k: v[0] for k, v in parse_qs(query).items()}
             if method in ("POST", "PUT"):
                 length = int(self.headers.get("Content-Length") or 0)
-                if length > _MAX_BODY:
+                limit = _MAX_BODY
+                if method == "POST" and user_id_files.UPLOAD.match(path):
+                    # ID document uploads are bigger: allowed only for a signed-in traveller,
+                    # checked before the body is read.
+                    if not user_auth.current(self.headers):
+                        return self._send(401, {"error": "Please sign in.", "sign_in": True})
+                    limit = user_id_files.MAX_UPLOAD_BODY
+                if length > limit:
                     return self._send(413, {"error": "Request too large"})
                 try:
                     body = json.loads(self.rfile.read(length) or b"{}")
@@ -377,12 +427,14 @@ def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
                     return self._send(400, {"error": "Invalid JSON"})
                 if not isinstance(body, dict):
                     return self._send(400, {"error": "Expected a JSON object"})
+            extra: dict = {}
             try:
-                status, payload = api.handle(method, path, body, self.headers)
+                status, payload, *rest = api.handle(method, path, body, self.headers)
+                extra = rest[0] if rest else {}
             except Exception:  # noqa: BLE001 — never leak a traceback to the page
-                log.exception("web API %s %s failed", method, self.path)
+                log.exception("web API %s %s failed", method, path)  # path only: the query can hold a code
                 status, payload = 500, {"error": "Something went wrong. Check the web service log."}
-            self._send(status, payload)
+            self._send(status, payload, extra)
 
         def _timed(self, method: str) -> None:
             """Request timing: method, path (query left out: it can hold a user id), status, ms."""
@@ -391,6 +443,19 @@ def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
             try:
                 self._dispatch(method)
             finally:
+                path = self.path.partition("?")[0]
+                if not path.startswith("/api/admin/activity"):  # the page's own polling would drown the feed
+                    status = self._status or 0
+                    activity.record(
+                        "http_in",
+                        service="Web service",
+                        method=method,
+                        target=path,
+                        status=self._status,
+                        ms=int((time.monotonic() - start) * 1000),
+                        level="ERROR" if status >= 500 else "WARNING" if status >= 400 else "INFO",
+                        message=f"{method} {path} → {self._status}",
+                    )
                 _timing_log.info(
                     "http method=%s path=%s status=%s ms=%d",
                     method,
@@ -412,6 +477,9 @@ def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
             self._timed("DELETE")
 
         def log_message(self, fmt, *args):
+            if args and isinstance(args[0], str) and "/api/digilocker/" in args[0]:
+                # The DigiLocker callback's query holds the authorization code: leave it out.
+                args = (re.sub(r"\?\S*", "", args[0]), *args[1:])
             log.info("%s %s", self.address_string(), fmt % args)
 
     return Handler
@@ -421,6 +489,7 @@ def main() -> None:
     host = os.environ.get("TRAVELDESK_WEB_HOST", "127.0.0.1")
     port = int(os.environ.get("TRAVELDESK_WEB_PORT", "8787"))
     timing.setup_file_log()
+    activity.install("web service")
     server = ThreadingHTTPServer((host, port), make_handler(Api()))
     server.daemon_threads = True  # open plan streams never hold up shutdown
     plan_service.start_watcher()  # held trips: price re-checks; queued stays: booking

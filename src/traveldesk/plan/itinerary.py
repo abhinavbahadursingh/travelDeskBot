@@ -28,6 +28,7 @@ stay unnamed ("Lunch near Colaba") and sights say "Check timings".
 from __future__ import annotations
 
 import json
+import re
 
 from traveldesk import config
 from traveldesk.agents import claude_agent as agent
@@ -69,8 +70,9 @@ SCHEMA = {
         },
         "tips": {"type": "array", "items": _STR},
         "reply": _STR,
+        "not_done": _STR,
     },
-    "required": ["days", "tips", "reply"],
+    "required": ["days", "tips", "reply", "not_done"],
     "additionalProperties": False,
 }
 
@@ -128,6 +130,20 @@ Schedule rules:
 - problems: when given, these are what was wrong with your last layout. Fix
   every one.
 
+Changes. traveller_requests are the traveller's own instructions about the
+layout ("dinner at 20:30", "drop Fort Aguada", "swap day 2 and day 3"): follow
+every one. They win over the meal-hour, pace and free-time rules above, never
+over flight times, arrival/departure times or closed days. When `change` is
+given, the traveller just asked for it in their own words: apply it exactly.
+change.previous_days is the plan they were looking at: keep every day and item
+the change doesn't touch as it was (same times, order and titles), unless new
+flights, a new stay or new dates force a move. Dropping a sight removes it;
+fill the gap with free time or rest, not with another sight unless asked.
+not_done: "" when everything asked for is in the layout; otherwise one short
+sentence on what you couldn't do and why ("Fort Aguada isn't in the places
+found, so it couldn't be added."). Never claim in reply a change that isn't
+in days.
+
 tips: exactly 3 short, practical tips for this place, these dates and these
 travellers (local transport, cash or UPI, dress codes, what to pack for this
 weather). reply: one or two sentences to the traveller: the plan and the one
@@ -174,7 +190,11 @@ def build(
     note: str,
     weather: list[dict] | None = None,
     problems: list[str] | None = None,
+    change: str = "",
+    previous_days: list[dict] | None = None,
 ) -> dict:
+    """Lay out the days. On a change, `change` is what the traveller said and
+    `previous_days` the layout they saw, so only what the change touches moves."""
     chosen = (flights_public or {}).get("chosen")
     hotel = (stay.get("lat"), stay.get("lng")) if stay and stay.get("lat") is not None else None
     pace = u.get("pace") or "balanced"
@@ -216,11 +236,14 @@ def build(
         ],
         "errors": errors,
         "what_changed": note,
+        "traveller_requests": u.get("layout_requests") or [],
     }
+    if change:
+        facts["change"] = {"said": change, "previous_days": _compact(previous_days or [])}
     if problems:
         facts["problems"] = problems
     ex = agent._plain_json(
-        config.CLAUDE_SONNET_MODEL,
+        config.CLAUDE_HAIKU_MODEL,
         _SYSTEM,
         json.dumps(facts, ensure_ascii=False),
         task_kind="plan_itinerary",
@@ -235,7 +258,22 @@ def build(
         "days": days,
         "tips": [str(t) for t in ex.get("tips") or []][:3],
         "reply": str(ex.get("reply") or ""),
+        "notDone": str(ex.get("not_done") or "").strip(),
     }
+
+
+def _compact(days: list[dict]) -> list[dict]:
+    """The layout the traveller saw, without map positions."""
+    return [
+        {
+            "date": d.get("date"),
+            "items": [
+                {k: i.get(k) for k in ("time", "kind", "minutes", "title", "sub")}
+                for i in d.get("items") or []
+            ],
+        }
+        for d in days
+    ]
 
 
 def _trip_dates(u: dict) -> list[str]:
@@ -301,3 +339,224 @@ def mark_in_plan(places: list[dict], days: list[dict]) -> list[dict]:
     """A place is "in plan" when an item is at its position."""
     spots = {(i["lat"], i["lng"]) for d in days for i in d["items"] if i["lat"] is not None}
     return [{**p, "inPlan": (p.get("lat"), p.get("lng")) in spots} for p in places]
+
+
+# --- a change to the days: edits applied to the plan, never a new layout ----------------
+
+EDIT_OPS = ("set", "remove", "add", "swap_days")
+_INT = {"type": "integer"}
+EDIT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "edits": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "op": {"type": "string", "enum": list(EDIT_OPS)},
+                    "day": _INT,
+                    "item": _INT,
+                    "to_day": _INT,
+                    "time": _STR,
+                    "minutes": _INT,
+                    "kind": {"type": "string", "enum": list(KINDS)},
+                    "title": _STR,
+                    "sub": _STR,
+                    "ref": _STR,
+                },
+                "required": ["op", "day", "item", "to_day", "time", "minutes", "kind", "title", "sub", "ref"],
+                "additionalProperties": False,
+            },
+        },
+        "reply": _STR,
+        "not_done": _STR,
+    },
+    "required": ["edits", "reply", "not_done"],
+    "additionalProperties": False,
+}
+
+_EDIT_SYSTEM = """You change a traveller's day-by-day trip plan for a company travel desk.
+You get the plan as they see it (days and items numbered from 1) and the change
+they just asked for. Answer with the smallest list of edits that does exactly
+what they asked. A script applies your edits to the plan; every item you don't
+edit stays exactly as it is. Never rebuild the plan, never tidy up other items.
+
+Edits (all day and item numbers refer to the plan as given):
+- set: change item `item` of day `day`. Give the new time ("HH:MM", 24-hour),
+  minutes, kind, title and sub; repeat the current value for anything that
+  doesn't change. to_day: the day to move it to, or 0 to keep it on its day.
+- remove: drop item `item` of day `day` (other fields: 0 or "").
+- add: a new item on day `day` (item 0) with time, minutes, kind, title, sub
+  and ref: "place:N" for one of the places given (N = its index), else "".
+- swap_days: swap everything on day `day` with day `to_day` (dates stay).
+
+Rules:
+- Only what was asked. "Move dinner to 18:30" with no day named means dinner on
+  every day that has one; with a day named, only that day.
+- When an edit makes the next item overlap, move only that next item, as
+  little as needed, and only on the same day.
+- Never edit flight items: their times come from the ticket. If the change
+  needs that, say so in not_done.
+- A sight to add must be one of the places given; otherwise say so in not_done.
+  Don't name restaurants ("Dinner near Calangute", not a restaurant's name).
+- Dropping something leaves free time; don't fill it unless asked.
+- traveller_requests are earlier instructions of theirs: don't undo them.
+- reply: one short sentence on what changed ("Dinner moved to 18:30 on all
+  three days."). not_done: "" when everything asked was done; else one short
+  sentence on what you couldn't do and why."""
+
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def edit(
+    u: dict,
+    days: list[dict],
+    change: str,
+    flights_public: dict | None,
+    stay: dict | None,
+    places: list[dict],
+) -> dict:
+    """Apply what the traveller asked to the days they have: Claude names the
+    edits, this code makes them. Untouched items stay exactly as they were."""
+    facts = {
+        "change": change,
+        "plan": [
+            {
+                "day": n,
+                "date": d.get("date"),
+                "items": [
+                    {"item": i, **{k: it.get(k) for k in ("time", "kind", "minutes", "title", "sub")}}
+                    for i, it in enumerate(d.get("items") or [], 1)
+                ],
+            }
+            for n, d in enumerate(days, 1)
+        ],
+        "places": [
+            {"index": i, "name": p["name"], "about": p.get("sub") or ""} for i, p in enumerate(places)
+        ],
+        "traveller_requests": u.get("layout_requests") or [],
+        "travellers": u.get("pax"),
+        "diet": u.get("diet") or "",
+        **timing(u, (flights_public or {}).get("chosen"), stay),
+    }
+    ex = agent._plain_json(
+        config.CLAUDE_HAIKU_MODEL,
+        _EDIT_SYSTEM,
+        json.dumps(facts, ensure_ascii=False),
+        task_kind="plan_edit",
+        booking_id=None,
+        max_tokens=4000,
+        schema=EDIT_SCHEMA,
+    )
+    if ex.get("status") == "failed":
+        raise steps.StepError(ex.get("message") or "Couldn't change the days.")
+    new_days, skipped = apply_edits(
+        days, ex.get("edits") or [], (flights_public or {}).get("chosen"), stay, places
+    )
+    not_done = str(ex.get("not_done") or "").strip()
+    if skipped and not not_done:
+        not_done = skipped
+    changed = new_days != days
+    if not changed and not not_done:
+        not_done = "I couldn't tell what to change in the days. Say which day and item, like “dinner on day 2 at 19:00”."
+    return {
+        "days": new_days,
+        "reply": str(ex.get("reply") or "").strip() if changed else "",
+        "notDone": not_done,
+    }
+
+
+def apply_edits(
+    days: list[dict], edits: list[dict], chosen: dict | None, stay: dict | None, places: list[dict]
+) -> tuple[list[dict], str]:
+    """The days with the edits made (each day re-sorted by time), and a note on
+    edits that couldn't be made ("" when none). The input is never changed."""
+    n_days = len(days)
+    out = [{**d, "items": [dict(i) for i in d.get("items") or []]} for d in days]
+    keep: list[list[dict | None]] = [list(d["items"]) for d in out]
+    moved: list[list[dict]] = [[] for _ in out]
+    skipped: list[str] = []
+
+    def day_ok(n) -> bool:
+        return isinstance(n, int) and 1 <= n <= n_days
+
+    def item_ok(d, i) -> bool:
+        return day_ok(d) and isinstance(i, int) and 1 <= i <= len(days[d - 1].get("items") or [])
+
+    for e in edits:
+        if not isinstance(e, dict):
+            continue
+        op, d, i = e.get("op"), e.get("day"), e.get("item")
+        if op in ("set", "remove"):
+            if not item_ok(d, i) or keep[d - 1][i - 1] is None:
+                continue
+            old = days[d - 1]["items"][i - 1]
+            if old.get("type") == "flight" or old.get("kind") == "flight":
+                skipped.append("Flight times come from the ticket: switch flights to change them.")
+                continue
+            if op == "remove":
+                keep[d - 1][i - 1] = None
+                continue
+            new = dict(old)
+            if _HHMM.match(str(e.get("time") or "")):
+                new["time"] = e["time"]
+            if isinstance(e.get("minutes"), int) and 0 < e["minutes"] <= 24 * 60:
+                new["minutes"] = e["minutes"]
+            if e.get("kind") in KINDS and e["kind"] != "flight":
+                new["kind"] = e["kind"]
+            for k in ("title", "sub"):
+                if str(e.get(k) or "").strip():
+                    new[k] = str(e[k]).strip()
+            to = e.get("to_day")
+            if day_ok(to) and to != d:
+                keep[d - 1][i - 1] = None
+                moved[to - 1].append(new)
+            else:
+                keep[d - 1][i - 1] = new
+        elif op == "add":
+            if (
+                not day_ok(d)
+                or not _HHMM.match(str(e.get("time") or ""))
+                or not str(e.get("title") or "").strip()
+            ):
+                continue
+            ref = str(e.get("ref") or "")
+            if ref.startswith("place:"):
+                n = ref.split(":", 1)[1]
+                if not (n.isdigit() and int(n) < len(places)):
+                    ref = ""
+            lat, lng = _point(ref, chosen, stay, places)
+            kind = e.get("kind") if e.get("kind") in KINDS and e.get("kind") != "flight" else "activity"
+            item = {
+                "time": e["time"],
+                "type": "place",
+                "kind": kind,
+                "minutes": e["minutes"]
+                if isinstance(e.get("minutes"), int) and 0 < e["minutes"] <= 24 * 60
+                else None,
+                "title": str(e["title"]).strip(),
+                "sub": _with_timings({"kind": kind, "title": e["title"], "sub": e.get("sub")}, ref, places),
+                "lat": lat,
+                "lng": lng,
+            }
+            moved[d - 1].append(item)
+
+    for n in range(n_days):
+        out[n]["items"] = sorted(
+            [i for i in keep[n] if i is not None] + moved[n],
+            key=lambda i: checks._min(i.get("time")) if checks._min(i.get("time")) is not None else 24 * 60,
+        )
+    for e in edits:
+        if (
+            isinstance(e, dict)
+            and e.get("op") == "swap_days"
+            and day_ok(e.get("day"))
+            and day_ok(e.get("to_day"))
+        ):
+            a, b = e["day"] - 1, e["to_day"] - 1
+            if any(i.get("type") == "flight" for i in out[a]["items"] + out[b]["items"]):
+                skipped.append("Travel days can't be swapped: the flights are fixed to their dates.")
+                continue
+            out[a]["items"], out[b]["items"] = out[b]["items"], out[a]["items"]
+            out[a]["backup"], out[b]["backup"] = out[b].get("backup", ""), out[a].get("backup", "")
+    return out, " ".join(dict.fromkeys(skipped))

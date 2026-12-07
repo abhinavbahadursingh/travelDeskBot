@@ -3130,6 +3130,9 @@ def _heartbeat(stop: threading.Event, interval: float, started: float) -> None:
 def main() -> None:
     """Start the bot (Socket Mode). Run with: python -m traveldesk"""
     timing.setup_file_log()
+    from traveldesk import activity
+
+    activity.install("slack bot")
     log.info(
         "Wayvik bot starting (provider=%s, DRY_RUN=%s)",
         config.AI_PROVIDER,

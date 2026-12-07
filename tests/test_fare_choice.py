@@ -131,12 +131,8 @@ def fake_claude(monkeypatch, extract):
     def plain_json(model, system, prompt, *, task_kind, **k):
         if task_kind == "extract":
             return extract
-        import json
-        import re
-
-        offers = json.loads(re.search(r"Offers JSON:\n(.*)", prompt, re.S).group(1))
-        best = min(offers, key=lambda x: x["price"])
-        return {"status": "picked", "offer_id": best["id"], "summary": f"pick {best['id']}"}
+        best = prompt.split("prices totals):\n", 1)[1].splitlines()[0].split("|")[0]  # cheapest first
+        return {"status": "picked", "offer_id": best, "summary": f"pick {best}"}
 
     monkeypatch.setattr(claude_agent, "_plain_json", plain_json)
 

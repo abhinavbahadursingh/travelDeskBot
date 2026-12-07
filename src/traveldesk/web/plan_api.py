@@ -13,7 +13,11 @@
                                     text: re-runs only the parts it changes; flightId: switch to an
                                     alternative or the cheaper fare the watch found; keep: dismiss it
   POST /api/plan/<id>/hold          → {heldUntil, watching, message, plan}
-  POST /api/plan/<id>/book          {details?} → {booking}; 409 `needs` = passenger form, as /api/book
+  POST /api/plan/<id>/lock          → {plan, message}: final; re-checks the fare, plan.cart is set
+  POST /api/plan/<id>/unlock        → {plan, message}: changes allowed again, the cart goes away
+  POST /api/plan/<id>/cart          {item: "stay", included} → {plan, message}
+  POST /api/plan/<id>/book          {details?} → {booking}: checks out the cart of a locked plan;
+                                    409 `needs` = passenger form, as /api/book
 
 Calls act as the signed-in traveller (X-User-Session), like /api/book. Anyone
 signed in may read a plan (shared links); only its owner may change or book it.
@@ -30,7 +34,7 @@ from traveldesk.plan import service, store
 
 STREAM = re.compile(r"^/api/plan/([\w-]+)/stream$")
 _ONE = re.compile(r"^/api/plan/([\w-]+)$")
-_ACTION = re.compile(r"^/api/plan/([\w-]+)/(answer|refine|hold|book)$")
+_ACTION = re.compile(r"^/api/plan/([\w-]+)/(answer|refine|hold|lock|unlock|cart|book)$")
 
 HEARTBEAT_SECONDS = 15
 STREAM_SECONDS = 10 * 60  # the page reconnects with ?after= past this
@@ -96,6 +100,12 @@ def action(m, body) -> Response:
         return 202, service.refine(trip_id, user, body.get("text"))
     if what == "hold":
         return 200, service.hold(trip_id, user)
+    if what == "lock":
+        return 200, service.lock(trip_id, user)
+    if what == "unlock":
+        return 200, service.unlock(trip_id, user)
+    if what == "cart":
+        return 200, service.cart_item(trip_id, user, str(body.get("item") or ""), bool(body.get("included")))
     details = body.get("details")
     details = (
         {str(k): v for k, v in details.items() if isinstance(v, str)} if isinstance(details, dict) else None

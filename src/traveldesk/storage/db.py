@@ -88,7 +88,7 @@ _AI_USAGE_COLUMNS = [
     ("id", "INTEGER PRIMARY KEY AUTOINCREMENT"),
     ("created_at", "TEXT"),
     ("booking_id", "INTEGER"),  # nullable; FK to bookings.id
-    ("provider", "TEXT"),  # claude
+    ("provider", "TEXT"),  # claude, local (LOCAL_LLM_*) or rule (booking_rule); the last two cost 0
     ("model", "TEXT"),  # exact model id used
     ("task_kind", "TEXT"),  # classify / pick / confirm / status / ...
     ("input_tokens", "INTEGER"),
@@ -97,6 +97,10 @@ _AI_USAGE_COLUMNS = [
     ("cache_creation_tokens", "INTEGER"),
     ("est_cost_usd", "REAL"),
     ("duration_ms", "INTEGER"),  # wall time of the API call; NULL on rows from before it was recorded
+    # provider='local' rows only: why the local answer was not used (the Anthropic call
+    # that replaced it has its own row). NULL = the local answer was used.
+    ("fallback_reason", "TEXT"),
+    ("fallback_detail", "TEXT"),  # what the local model answered, e.g. its date_from
 ]
 
 # One row per flight search: how long each stage took (see traveldesk.timing).
@@ -552,24 +556,52 @@ def recent_pending_for(slack_user: str, request: str, within_seconds: int = 300)
 # AI usage tracking
 # ---------------------------------------------------------------------------
 
+
 # Approximate public pricing in USD per 1M tokens, for cost estimation only.
 # These are intentionally conservative; update if your billing diverges.
-_PRICING_PER_MTOK = {
-    # Claude current-gen defaults; actual rates live at anthropic.com/pricing.
-    "haiku": {"input": 1.00, "output": 5.00, "cache_read": 0.10, "cache_write": 1.25},
-    "sonnet": {"input": 3.00, "output": 15.00, "cache_read": 0.30, "cache_write": 3.75},
-    "opus": {"input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_write": 18.75},
-}
+# USD per million tokens, Claude API list prices (platform.claude.com/pricing), checked 2026-12-05.
+# cache_write is the 5-minute write (1.25x input). Matched on the model id, most specific first, so
+# claude-sonnet-5-5 isn't priced as claude-sonnet-5. A model not listed has no known price.
+def _p(i, o, cr, cw):
+    return {"input": i, "output": o, "cache_read": cr, "cache_write": cw}
+
+
+_PRICING_PER_MTOK = (
+    ("claude-fable-5-2", _p(8.00, 40.00, 0.20, 10.00)),
+    ("claude-fable-5-1", _p(10.00, 50.00, 0.25, 12.50)),
+    ("claude-fable-5", _p(10.00, 50.00, 1.00, 12.50)),
+    ("claude-opus-5-5", _p(4.00, 20.00, 0.20, 5.00)),
+    ("claude-opus-5", _p(5.00, 25.00, 0.50, 6.25)),
+    ("claude-opus-4-8", _p(5.00, 25.00, 0.50, 6.25)),
+    ("claude-opus-4-7", _p(5.00, 25.00, 0.50, 6.25)),
+    ("claude-opus-4-6", _p(5.00, 25.00, 0.50, 6.25)),
+    ("claude-sonnet-5-5", _p(2.00, 10.00, 0.10, 2.50)),
+    ("claude-sonnet-5", _p(2.00, 10.00, 0.20, 2.50)),
+    ("claude-sonnet-4-6", _p(3.00, 15.00, 0.30, 3.75)),
+    ("claude-haiku-5-5", _p(0.10, 0.50, 0.01, 0.125)),
+    ("claude-haiku-4-5", _p(1.00, 5.00, 0.10, 1.25)),
+)
+# Claude Haiku 5.5 has a second rate card for prompts over 100K tokens.
+_LONG_PROMPT = {"claude-haiku-5-5": (100_000, _p(0.50, 2.50, 0.05, 0.625))}
+
+
+def _price_key(model: str) -> str | None:
+    m = (model or "").lower()
+    m = m[m.find("claude-") :] if "claude-" in m else m  # anthropic.claude-…, us.anthropic.claude-…
+    for key, _ in _PRICING_PER_MTOK:
+        if m.startswith(key):
+            return key
+    return None
 
 
 def _price_tier(model: str) -> dict | None:
-    if not model:
-        return None
-    m = model.lower()
-    for key in ("opus", "sonnet", "haiku"):
-        if key in m:
-            return _PRICING_PER_MTOK[key]
-    return None
+    key = _price_key(model)
+    return dict(_PRICING_PER_MTOK)[key] if key else None
+
+
+def price_known(model: str) -> bool:
+    """True when estimate_cost_usd has a list price for this model (else it returns 0.0)."""
+    return _price_key(model) is not None
 
 
 def estimate_cost_usd(
@@ -579,9 +611,13 @@ def estimate_cost_usd(
     cache_read_tokens: int = 0,
     cache_creation_tokens: int = 0,
 ) -> float:
-    tier = _price_tier(model)
-    if not tier:
+    key = _price_key(model)
+    if not key:
         return 0.0
+    tier = dict(_PRICING_PER_MTOK)[key]
+    long = _LONG_PROMPT.get(key)
+    if long and input_tokens + cache_read_tokens + cache_creation_tokens > long[0]:
+        tier = long[1]
     cost = (
         input_tokens * tier["input"]
         + output_tokens * tier["output"]
@@ -602,6 +638,8 @@ def record_ai_usage(
     cache_read_tokens: int = 0,
     cache_creation_tokens: int = 0,
     duration_ms: int | None = None,
+    fallback_reason: str | None = None,
+    fallback_detail: str | None = None,
 ) -> int:
     """Insert one row into ai_usage. Returns the new row id."""
     est = estimate_cost_usd(
@@ -611,12 +649,14 @@ def record_ai_usage(
         cache_read_tokens,
         cache_creation_tokens,
     )
+    if provider in ("local", "rule"):
+        est = 0.0  # LOCAL_LLM_* model on this machine, or booking_rule in Python
     with _lock, _conn() as c:
         cur = c.execute(
             "INSERT INTO ai_usage ("
             "created_at, booking_id, provider, model, task_kind, "
             "input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, "
-            "est_cost_usd, duration_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "est_cost_usd, duration_ms, fallback_reason, fallback_detail) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 _now(),
                 booking_id,
@@ -629,9 +669,27 @@ def record_ai_usage(
                 int(cache_creation_tokens or 0),
                 est,
                 duration_ms,
+                fallback_reason,
+                fallback_detail,
             ),
         )
-        return cur.lastrowid
+        row_id = cur.lastrowid
+    from traveldesk import activity  # it imports this module
+
+    activity.record_ai(
+        provider=provider,
+        model=model,
+        task_kind=task_kind,
+        input_tokens=int(input_tokens or 0),
+        output_tokens=int(output_tokens or 0),
+        duration_ms=duration_ms,
+        fallback_reason=fallback_reason,
+        fallback_detail=fallback_detail,
+        cache_read_tokens=int(cache_read_tokens or 0),
+        cache_creation_tokens=int(cache_creation_tokens or 0),
+        cost_usd=est if provider == "local" or price_known(model) else None,
+    )
+    return row_id
 
 
 def save_request_timing(row: dict) -> None:

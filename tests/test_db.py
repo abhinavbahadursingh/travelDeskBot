@@ -60,8 +60,8 @@ def test_ai_usage_records_and_estimates_cost():
     assert r["task_kind"] == "pick"
     assert r["input_tokens"] == 1000
     assert r["output_tokens"] == 500
-    # Sonnet pricing: 1k * $3/M + 500 * $15/M = $0.003 + $0.0075 = $0.0105
-    assert abs(r["est_cost_usd"] - 0.0105) < 1e-6
+    # Claude Sonnet 5.5 pricing: 1k * $2/M + 500 * $10/M = $0.002 + $0.005 = $0.007
+    assert abs(r["est_cost_usd"] - 0.007) < 1e-9
 
 
 def test_ai_usage_haiku_is_cheaper_than_sonnet():

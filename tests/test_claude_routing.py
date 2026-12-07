@@ -170,15 +170,27 @@ def test_record_usage_writes_to_db(claude_mod):
     assert r["est_cost_usd"] > 0
 
 
-def test_offers_json_keeps_whole_offers_cheapest_first():
-    import json
+def test_pick_prompt_is_the_cheapest_30_one_line_each(monkeypatch):
+    import types
 
     from traveldesk.agents import claude_agent
 
-    offers = [{"id": f"o{i}", "price": 100 - i, "pad": "x" * 400} for i in range(50)]
-    text, shown = claude_agent._offers_json(offers, limit=3000)
-    parsed = json.loads(text)  # valid JSON: no offer cut in half
-    assert len(text) <= 3000
-    assert len(parsed) == shown < 50
-    assert [o["price"] for o in parsed] == sorted(o["price"] for o in parsed)
-    assert parsed[0]["id"] == "o49"  # the cheapest is always shown
+    offers = [{"id": f"o{i}", "price": 100 - i} for i in range(50)]
+    monkeypatch.setattr(
+        claude_agent.booking_rule,
+        "pick_offer",
+        lambda *a, **k: types.SimpleNamespace(offer_id=None, reason="uncertain: test", message=""),
+    )
+    monkeypatch.setattr(claude_agent.db, "record_ai_usage", lambda **k: None)
+    seen = {}
+
+    def plain_json(model, system, prompt, **k):
+        seen["prompt"] = prompt
+        return {"status": "picked", "offer_id": "o49"}
+
+    monkeypatch.setattr(claude_agent, "_plain_json", plain_json)
+    out = claude_agent._choose_one("DEL to BOM", offers, None)
+    lines = seen["prompt"].split(":\n", 1)[1].splitlines()
+    assert out["shown"] == len(lines) == 30
+    ids = [line.split("|")[0] for line in lines]
+    assert ids == [f"o{i}" for i in range(49, 19, -1)]  # cheapest first, the dearest 20 left out

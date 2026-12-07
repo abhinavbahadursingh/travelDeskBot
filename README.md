@@ -32,7 +32,7 @@ and can be sent pay links.
 | `src/traveldesk/agents/claude_agent.py` | Claude: route extraction, flight pick, Haiku ↔ Sonnet routing, usage tracking |
 | `src/traveldesk/clients/letsfg_rest.py` | LetsFG Developer REST API: search, book, status, pay links |
 | `src/traveldesk/booking/` | Deterministic booking, traveller profiles, passport checks, domestic detection, ticket policy |
-| `src/traveldesk/web/` | JSON API for the `/book` page and the admin panel (`python -m traveldesk.web`) |
+| `src/traveldesk/web/` | JSON API for the `/book` page, the admin panel, ID's and `/verification` (DigiLocker) (`python -m traveldesk.web`) |
 | `src/traveldesk/storage/` | SQLite `bookings` + `ai_usage`, encrypted secure store for passport/DOB |
 | `src/traveldesk/ops/` | Ledger, watchdog, digest, group booking, GST, invoices, scheduler (see below) |
 | `src/traveldesk/config.py` | Reads `.env` and `travellers.json` from the project root |
@@ -72,6 +72,7 @@ sibling `traveldeskbot-UI` repo; its Vite server proxies `/api/book` and
 | Complexity classification, route/airport extraction | Haiku |
 | Picking a flight from the results | Sonnet |
 | Multi-city, ambiguous or flexible requests; retry when airport codes look wrong | Sonnet |
+| Trip planner: reading the conversation, laying out the days | Haiku |
 
 A Haiku classifier with regex fast-paths decides. Model IDs are set by
 `CLAUDE_HAIKU_MODEL` / `CLAUDE_SONNET_MODEL`. Every call is logged in the
@@ -192,6 +193,57 @@ moving the project, run the script again from the new place. **The bot starts li
 8. On restart, in-flight bookings are picked up again
    (`_resume_unfinished_bookings`).
 
+## Verified IDs from DigiLocker (`/verification`)
+
+A signed-in traveller can import their **Aadhaar, PAN card and driving
+licence** from DigiLocker on the `/verification` page (UI repo:
+`src/pages/Verification.tsx`). Backend: `src/traveldesk/web/digilocker.py`;
+tests: `tests/test_digilocker.py`.
+
+**Flow**
+
+1. **Link DigiLocker** → `POST /api/digilocker/link` returns DigiLocker's
+   sign-in URL (OAuth 2.0 authorization code + PKCE S256) and sets a
+   10-minute HttpOnly cookie. The page sends the browser there.
+2. The traveller signs in at DigiLocker and allows access. DigiLocker sends
+   the browser to `GET /api/digilocker/callback`, which checks the one-time
+   `state` and the cookie (only the browser that started the link can finish
+   it), exchanges the code, keeps the token encrypted (`digilocker_links`
+   table, `TRAVELDESK_DATA_KEY`) and redirects to
+   `/verification?digilocker=linked|cancelled|failed|expired`.
+3. **Fetch my IDs** → `POST /api/fetch-ids` reads the documents from
+   DigiLocker and returns a **preview** (name, last 4 of the number, issue
+   date, photo). **Nothing is stored.** The preview expires after 10 minutes.
+4. The traveller ticks the IDs to keep and the permission box →
+   `POST /api/fetch-ids/save {preview, keep, consent: true}`. Anything other
+   than the literal `consent: true` is refused.
+5. `GET /api/fetch-ids` lists the saved, verified IDs. They also show on the
+   ID's page with a DigiLocker badge, can be removed, and can't be edited
+   (a fresh fetch updates them). **Unlink** (`DELETE /api/digilocker/link`)
+   revokes the token at DigiLocker and forgets it here. IDs already saved
+   stay until they are removed.
+
+**What is kept:** type, name on the ID, the **last 4 characters** of the
+number, issue date, and when it was verified, encrypted in `user_ids`.
+**Never kept:** full numbers (the Aadhaar Act bars storing full Aadhaar
+numbers without UIDAI authorisation), photos, the documents themselves, or
+the name, DOB and gender from DigiLocker's token response. Tokens, numbers and
+the authorization code are never logged.
+
+**Setup**
+
+- Register as a DigiLocker requester (partner) to get a client ID and secret,
+  with the redirect URI `https://<ui host>/api/digilocker/callback`. The UI's
+  Vite server proxies `/api/digilocker/` and `/api/fetch-ids` to the web
+  service.
+- Set the `DIGILOCKER_*` settings (see `.env` below). Without them the page
+  says DigiLocker isn't set up and linking returns 503.
+- Before going live, check the endpoint paths and certificate XML fields in
+  `digilocker.py` (`/1/authorize`, `/1/token`, `/1/revoke`, `/2/files/issued`,
+  `/3/xml/<uri>`, `/3/xml/eaadhaar`; doc types `ADHAR`, `PANCR`, `DRVLC`)
+  against the API spec in your partner agreement. They follow DigiLocker's
+  published partner API, but have only been tested against a local fake.
+
 ## Safety switches
 
 - `DRY_RUN=true` — search and pick only; nothing is booked.
@@ -233,6 +285,10 @@ moving the project, run the script again from the new place. **The bot starts li
 | `SEARCH_WORKERS` | no | `16` | web searches that run at once; more wait in a queue |
 | `DATABASE_PATH` | no | `traveldesk.db` | Relative to the project root |
 | `TRAVELDESK_DATA_KEY` | for passport data | — | Fernet key |
+| `DIGILOCKER_CLIENT_ID` / `DIGILOCKER_CLIENT_SECRET` | for /verification | — | DigiLocker partner credentials |
+| `DIGILOCKER_REDIRECT_URI` | for /verification | — | Registered with DigiLocker; `https://<ui host>/api/digilocker/callback` |
+| `DIGILOCKER_BASE_URL` | no | `https://digilocker.meripehchaan.gov.in/public/oauth2` | Sandbox or production |
+| `DIGILOCKER_RETURN_URL` | no | `/verification` | Where the browser lands after DigiLocker |
 
 Ops-layer settings (`OPS_*`, `SUPPLIER`, watchdog, digest, GST) are described below.
 

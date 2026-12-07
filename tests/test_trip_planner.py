@@ -91,13 +91,27 @@ class FakeClaude:
     def __init__(self):
         self.readings: list[dict] = [reading()]
         self.calls: list[str] = []
+        self.sent: list[tuple[str, str]] = []  # (task, what Claude was given)
+        self.layouts: list[dict] = []  # itinerary answers to give, in order (none: DAYS)
+        self.edits: list[dict] = []  # answers to a change of the days (none: no edits)
         self.messages = SimpleNamespace(create=self.create)
 
     def create(self, **kw):
         system = kw["system"]
-        task = "understand" if "turn it\ninto trip fields" in system else "itinerary"
+        task = (
+            "understand"
+            if "turn it\ninto trip fields" in system
+            else "edit"
+            if "smallest list of edits" in system
+            else "itinerary"
+        )
         self.calls.append(task)
+        self.sent.append((task, kw["messages"][0]["content"]))
         out = self.readings.pop(0) if task == "understand" and len(self.readings) > 1 else None
+        if task == "itinerary" and self.layouts:  # the last one is kept for a second layout
+            out = self.layouts.pop(0) if len(self.layouts) > 1 else self.layouts[0]
+        if task == "edit":
+            out = self.edits.pop(0) if self.edits else {"edits": [], "reply": "", "not_done": ""}
         out = out or (self.readings[0] if task == "understand" else DAYS)
         assert kw["output_config"]["format"]["type"] == "json_schema"  # structured output
         return SimpleNamespace(
@@ -402,6 +416,14 @@ def test_book_flight_now_and_the_stay_after_the_24_hour_gap(world, monkeypatch):
         "booking_status",
         lambda row_id, user: {"status": flight_status["status"], "message": "…", "pnr": None},
     )
+    with pytest.raises(BookingError) as e:
+        service.book(trip_id, USER)  # the cart comes from a locked plan
+    assert e.value.status == 409 and "Lock" in e.value.message
+    fresh = dict(CHEAPER, id="C")
+    monkeypatch.setattr(
+        letsfg_rest, "search_flights", lambda *a, **k: {"status": "ok", "search_id": "S1", "offers": [fresh]}
+    )
+    service.lock(trip_id, USER)
     out = service.book(trip_id, USER)
     assert seen == {"offer": "C", "search_id": "S1", "route": ROUTE}
     assert out["booking"]["stay"]["status"] == "queued"
@@ -763,3 +785,273 @@ def test_understand_only_reads_the_request_without_planning(api, monkeypatch):
     assert out["said"] == ["destination", "origin"]  # pax was assumed: the page asks it
     if before is not None:
         assert len(store.list_for(USER)) == before  # no trip was started
+
+
+# --- changing the plan by chat or voice -------------------------------------------------
+
+
+def itinerary_input(claude, n=-1) -> dict:
+    return json.loads([text for task, text in claude.sent if task == "itinerary"][n])
+
+
+def edit_input(claude) -> dict:
+    return json.loads([text for task, text in claude.sent if task == "edit"][-1])
+
+
+def edit_op(op="set", day=1, item=1, to_day=0, time="", minutes=0, kind="meal", title="", sub="", ref=""):
+    return {"op": op, "day": day, "item": item, "to_day": to_day, "time": time, "minutes": minutes,
+            "kind": kind, "title": title, "sub": sub, "ref": ref}  # fmt: skip
+
+
+def test_a_change_to_the_days_edits_only_that_item(world, claude):
+    trip_id = planned(world)
+    before = store.get(trip_id)["plan"]["days"]
+    claude.readings = [reading(layout_requests=["Dinner at 20:30 on day 1"], reply="Moving dinner.")]
+    claude.edits = [
+        {
+            "edits": [edit_op(item=4, time="20:30", minutes=90, title="Dinner")],
+            "reply": "Dinner moved to 20:30.",
+            "not_done": "",
+        }
+    ]
+    service.refine(trip_id, USER, "move dinner to 8:30")
+    time.sleep(0.05)
+    t = wait_status(trip_id, store.PLANNED)
+    sent = edit_input(claude)
+    assert sent["change"] == "move dinner to 8:30"  # the traveller's own words
+    assert sent["plan"][0]["items"][3] | {"item": 4} == sent["plan"][0]["items"][3]
+    assert sent["plan"][0]["items"][3]["title"] == "Dinner"
+    after = t["plan"]["days"]
+    assert after[0]["items"][3]["time"] == "20:30"
+    assert after[0]["items"][:3] == before[0]["items"][:3]  # nothing else moved
+    assert t["plan"]["reply"] == "Dinner moved to 20:30."
+    assert "itinerary" not in claude.calls[-2:]  # no new layout
+    assert world["flights"] == 1 and world["stays"] == 1  # nothing searched again
+
+
+def test_a_change_the_model_cant_place_leaves_the_days_as_they_were(world, claude):
+    trip_id = planned(world)
+    before = store.get(trip_id)["plan"]["days"]
+    service.refine(trip_id, USER, "something odd")
+    time.sleep(0.05)
+    t = wait_status(trip_id, store.PLANNED)
+    assert t["plan"]["days"] == before
+    assert "couldn't tell what to change" in t["plan"]["notDone"]
+
+
+def test_a_new_flight_still_lays_the_days_out_again_from_the_plan_they_saw(world, claude):
+    trip_id = planned(world)
+    claude.readings = [reading(flight_pref="cheapest", redo=["flights"])]
+    service.refine(trip_id, USER, "cheaper flight")
+    time.sleep(0.05)
+    wait_status(trip_id, store.PLANNED)
+    sent = itinerary_input(claude)
+    assert sent["change"]["said"] == "cheaper flight"
+    assert sent["change"]["previous_days"][0]["items"][-1]["title"] == "Dinner"
+
+
+def test_earlier_layout_requests_survive_a_later_change(world, claude):
+    trip_id = planned(world)
+    claude.readings = [reading(layout_requests=["Drop Fort Aguada"])]
+    service.refine(trip_id, USER, "drop Fort Aguada")
+    time.sleep(0.05)
+    wait_status(trip_id, store.PLANNED)
+    # A cheaper flight: the reading keeps the earlier request, the itinerary still gets it.
+    claude.readings = [
+        reading(layout_requests=["Drop Fort Aguada"], flight_pref="cheapest", redo=["flights"])
+    ]
+    service.refine(trip_id, USER, "cheaper flight")
+    time.sleep(0.05)
+    wait_status(trip_id, store.PLANNED)
+    assert itinerary_input(claude)["traveller_requests"] == ["Drop Fort Aguada"]
+    understood = [text for task, text in claude.sent if task == "understand"][-1]
+    assert "Drop Fort Aguada" in understood  # the earlier reading is given back to keep
+
+
+def test_what_a_change_couldnt_do_is_said_not_hidden(world, claude):
+    trip_id = planned(world)
+    claude.edits = [{"edits": [], "reply": "", "not_done": "Dudhsagar Falls isn't in the places found."}]
+    service.refine(trip_id, USER, "add Dudhsagar falls on day 1")
+    time.sleep(0.05)
+    t = wait_status(trip_id, store.PLANNED)
+    assert t["plan"]["notDone"] == "Dudhsagar Falls isn't in the places found."
+    assert t["plan"]["headsUp"][0] == "Not changed: Dudhsagar Falls isn't in the places found."
+
+
+def test_a_new_plan_gets_no_change_block(world, claude):
+    planned(world)
+    assert "change" not in itinerary_input(claude)
+
+
+# --- lock, cart, checkout ----------------------------------------------------------------
+
+
+def fresh_search(monkeypatch, *offers):
+    monkeypatch.setattr(
+        letsfg_rest,
+        "search_flights",
+        lambda *a, **k: {"status": "ok", "search_id": "S2", "offers": list(offers)},
+    )
+
+
+def test_lock_rechecks_the_fare_and_turns_the_plan_into_a_cart(world, monkeypatch):
+    trip_id = planned(world)
+    fresh_search(monkeypatch, dict(CHEAPER, id="C2", price_total=11900))
+    out = service.lock(trip_id, USER)
+    plan = out["plan"]
+    assert plan["status"] == store.LOCKED and "₹11,900 (was ₹11,600)" in out["message"]
+    cart = plan["cart"]
+    assert [(i["id"], i["price"], i["included"]) for i in cart["items"]] == [
+        ("flight", 11900, True),
+        ("stay", 15400, True),
+    ]
+    assert cart["total"] == 27300
+    assert cart["items"][0]["title"] == "Mumbai → Goa · IndiGo · Nonstop"
+    assert store.get(trip_id)["state"]["flights"]["private"]["search_id"] == "S2"  # checkout books this
+    assert "locked" in kinds(trip_id)
+    assert service.lock(trip_id, USER)["message"] == "This plan is already locked."
+
+
+def test_a_locked_plan_refuses_changes_until_unlocked(world, monkeypatch, claude):
+    trip_id = planned(world)
+    fresh_search(monkeypatch, dict(CHEAPER, id="C"))
+    service.lock(trip_id, USER)
+    for change in (
+        lambda: service.refine(trip_id, USER, "move dinner to 8:30"),
+        lambda: service.choose_flight(trip_id, USER, "B"),
+    ):
+        with pytest.raises(BookingError) as e:
+            change()
+        assert e.value.status == 409 and "Unlock" in e.value.message
+    out = service.unlock(trip_id, USER)
+    assert out["plan"]["status"] == store.PLANNED and out["plan"]["cart"] is None
+    claude.readings = [reading(layout_requests=["Dinner at 20:30"])]
+    service.refine(trip_id, USER, "move dinner to 8:30")
+    time.sleep(0.05)
+    assert wait_status(trip_id, store.PLANNED)["plan"]["layoutRequests"] == ["Dinner at 20:30"]
+
+
+def test_the_stay_can_be_left_out_of_the_cart_and_is_then_not_booked(world, monkeypatch):
+    trip_id = planned(world)
+    fresh_search(monkeypatch, dict(CHEAPER, id="C"))
+    service.lock(trip_id, USER)
+    with pytest.raises(BookingError) as e:
+        service.cart_item(trip_id, USER, "flight", False)
+    assert e.value.status == 409
+    out = service.cart_item(trip_id, USER, "stay", False)
+    assert out["plan"]["cart"]["total"] == 11600
+    monkeypatch.setattr(service.web_booking, "confirm_and_book", lambda *a: 41)
+    monkeypatch.setattr(
+        service.web_booking, "booking_status", lambda row_id, user: {"status": "picked", "message": "…"}
+    )
+    booked = service.book(trip_id, USER)
+    assert booked["booking"]["stay"] is None  # nothing queued for the stay
+    assert store.get(trip_id)["status"] == store.BOOKING
+    with pytest.raises(BookingError):
+        service.unlock(trip_id, USER)  # being booked
+
+
+def test_lock_unlock_cart_over_http(world, monkeypatch, client):
+    trip_id = planned(world)
+    fresh_search(monkeypatch, dict(CHEAPER, id="C"))
+    from traveldesk.web import plan_api
+
+    m = plan_api._ACTION.match(f"/api/plan/{trip_id}/lock")
+    status, body = plan_api.action(m, {"user": USER})
+    assert status == 200 and body["plan"]["cart"]["total"] == 27000
+    m = plan_api._ACTION.match(f"/api/plan/{trip_id}/cart")
+    status, body = plan_api.action(m, {"user": USER, "item": "stay", "included": False})
+    assert body["plan"]["cart"]["total"] == 11600
+    m = plan_api._ACTION.match(f"/api/plan/{trip_id}/unlock")
+    status, body = plan_api.action(m, {"user": USER})
+    assert body["plan"]["status"] == "planned"
+
+
+# --- edits applied to the days ------------------------------------------------------------
+
+D = [
+    {"date": "d1", "backup": "", "items": [
+        {"time": "08:05", "type": "flight", "kind": "flight", "minutes": 75, "title": "Fly", "sub": "", "lat": 1, "lng": 1},
+        {"time": "13:00", "type": "stay", "kind": "stay", "minutes": 20, "title": "Check in", "sub": "", "lat": 2, "lng": 2},
+        {"time": "20:00", "type": "place", "kind": "meal", "minutes": 60, "title": "Dinner", "sub": "", "lat": None, "lng": None},
+    ]},
+    {"date": "d2", "backup": "rest", "items": [
+        {"time": "09:00", "type": "place", "kind": "sight", "minutes": 90, "title": "Fort Aguada", "sub": "", "lat": 3, "lng": 3},
+        {"time": "20:00", "type": "place", "kind": "meal", "minutes": 60, "title": "Dinner", "sub": "", "lat": None, "lng": None},
+    ]},
+    {"date": "d3", "backup": "", "items": [
+        {"time": "10:00", "type": "place", "kind": "free", "minutes": 60, "title": "Free time", "sub": "", "lat": None, "lng": None},
+    ]},
+]  # fmt: skip
+PLACES = [
+    {"name": "Fort Aguada", "sub": "", "lat": 3, "lng": 3},
+    {"name": "Basilica", "sub": "", "lat": 4, "lng": 4},
+]
+
+
+def test_edits_change_only_what_they_name():
+    out, skipped = itinerary.apply_edits(
+        D,
+        [edit_op(day=1, item=3, time="18:30", minutes=60, title="Dinner"),
+         edit_op(day=2, item=2, time="18:30", minutes=60, title="Dinner")],  # fmt: skip
+        None, None, PLACES,
+    )  # fmt: skip
+    assert [i["time"] for i in out[0]["items"]] == ["08:05", "13:00", "18:30"]
+    assert out[1]["items"][0] == D[1]["items"][0] and out[2] == D[2]
+    assert D[0]["items"][2]["time"] == "20:00"  # the input isn't changed
+    assert skipped == ""
+
+
+def test_flights_are_never_edited_and_travel_days_never_swapped():
+    out, skipped = itinerary.apply_edits(
+        D,
+        [edit_op(day=1, item=1, time="12:00"), edit_op(op="swap_days", day=1, to_day=2)],
+        None,
+        None,
+        PLACES,
+    )
+    assert out == D
+    assert "Flight times come from the ticket" in skipped and "can't be swapped" in skipped
+
+
+def test_remove_add_move_and_swap():
+    out, _ = itinerary.apply_edits(
+        D,
+        [
+            edit_op(op="remove", day=2, item=1),
+            edit_op(op="add", day=2, item=0, time="10:00", minutes=60, kind="sight", title="Basilica", ref="place:1"),
+            edit_op(day=2, item=2, to_day=3, time="19:00", minutes=60, title="Dinner"),
+            edit_op(op="add", day=3, item=0, time="nonsense", title="Bad"),
+            edit_op(op="add", day=9, item=0, time="10:00", title="Bad"),
+            edit_op(op="swap_days", day=2, to_day=3),
+        ],
+        None, None, PLACES,
+    )  # fmt: skip
+    assert [i["title"] for i in out[1]["items"]] == ["Free time", "Dinner"]  # day 3's, swapped in
+    assert out[1]["items"][1]["time"] == "19:00"
+    assert [i["title"] for i in out[2]["items"]] == ["Basilica"]
+    assert (out[2]["items"][0]["lat"], out[2]["items"][0]["lng"]) == (4, 4)  # pinned from the place
+    assert (out[1]["backup"], out[2]["backup"]) == ("", "rest")
+    assert out[0] == D[0]
+
+
+def test_a_change_to_the_days_after_a_failed_flight_search_still_only_edits(world, claude):
+    """The 7 Dec bug: the flights failed at planning (LetsFG: payment method
+    required), so "change spa session to 14:20" searched everything again and laid
+    out every day anew, losing the rest of day 1."""
+    trip_id = planned(world)
+    t = store.get(trip_id)
+    t["state"]["flights_ok"] = False
+    store.update(trip_id, state=t["state"])
+    before = t["plan"]["days"]
+    claude.readings = [reading(layout_requests=["Fort Aguada at 17:30"])]
+    claude.edits = [{"edits": [edit_op(item=3, time="17:30", minutes=90, kind="sight", title="Fort Aguada")],
+                     "reply": "Fort Aguada moved to 17:30.", "not_done": ""}]  # fmt: skip
+    service.refine(trip_id, USER, "change Fort Aguada to 17:30")
+    time.sleep(0.05)
+    t = wait_status(trip_id, store.PLANNED)
+    after = t["plan"]["days"][0]["items"]
+    assert [i["title"] for i in after] == [i["title"] for i in before[0]["items"]]  # nothing lost
+    assert after[2]["time"] == "17:30" and after[3] == before[0]["items"][3]
+    assert world["flights"] == 1 and world["stays"] == 1 and world["destination"] == 1  # nothing searched
+    assert claude.calls[-2:] == ["understand", "edit"]  # the change: read, then edited, never laid out

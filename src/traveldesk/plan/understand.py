@@ -62,6 +62,7 @@ SCHEMA = {
         "budget_covers": {"type": "string", "enum": list(BUDGET_COVERS)},
         "red_eye_ok": {"type": ["boolean", "null"]},
         "checked_bags": {"type": ["integer", "null"]},
+        "layout_requests": {"type": "array", "items": _STR},
         "facts": {
             "type": "array",
             "items": {
@@ -115,6 +116,7 @@ SCHEMA = {
         "budget_covers",
         "red_eye_ok",
         "checked_bags",
+        "layout_requests",
         "facts",
         "questions",
         "redo",
@@ -176,6 +178,14 @@ Rules:
   that aren't musts ("beaches, food") go in activities, not here.
 - red_eye_ok: false when they rule out night flights, true when they accept
   them, else null. checked_bags: checked bags per traveller when said, else null.
+- layout_requests: the traveller's instructions about the day-by-day plan that
+  no field above holds: a time ("dinner at 20:30 every day"), moving, swapping,
+  adding or dropping an item or a sight ("drop Fort Aguada", "swap day 2 and
+  day 3", "beach on the morning of day 2", "nothing before 10:00", "more free
+  time on the last day"). One short, standalone instruction each, naming the
+  day when they did. Keep every earlier one the new message doesn't change;
+  rewrite one it changes; remove one it takes back. A sight to add that they
+  must see also goes in must_dos; a sight to drop comes out of must_dos.
 - facts: one chip per thing you understood, short labels for a chip:
   "Goa", "From Mumbai", "2 people", "16–18 Jan", "Under ₹40,000", "Round trip",
   "Nonstop flights", "Near the beach", "Honeymoon", "Family with kids". said=true only for what the traveller
@@ -215,7 +225,7 @@ def understand(conversation: list[str], previous: dict | None = None) -> dict:
     else:
         parts.append("Request:\n" + "\n".join(conversation))
     ex = agent._plain_json(
-        config.CLAUDE_SONNET_MODEL,
+        config.CLAUDE_HAIKU_MODEL,
         _system(trip.today()),
         "\n\n".join(parts),
         task_kind="plan_understand",
@@ -275,6 +285,9 @@ def _checked(ex: dict) -> dict:
     out["red_eye_ok"] = out.get("red_eye_ok") if isinstance(out.get("red_eye_ok"), bool) else None
     bags = out.get("checked_bags")
     out["checked_bags"] = bags if isinstance(bags, int) and 0 <= bags <= 3 else None
+    out["layout_requests"] = [
+        str(r).strip()[:200] for r in out.get("layout_requests") or [] if str(r).strip()
+    ][:20]
     out["redo"] = [r for r in out.get("redo") or [] if r in ("flights", "stays", "destination")]
     out["facts"] = [f for f in out.get("facts") or [] if isinstance(f, dict) and f.get("label")]
     missing = [
@@ -340,6 +353,7 @@ AFFECTS = {
     # TODO(item 5): flight ranking will use these; until then no new search.
     "red_eye_ok": set(),
     "checked_bags": set(),
+    "layout_requests": set(),  # the itinerary only
 }
 
 

@@ -27,6 +27,7 @@ _changed = threading.Condition()  # wakes this process's streams when an event i
 # Trip statuses
 PLANNING, QUESTION, PLANNED, FAILED = "planning", "question", "planned", "failed"
 BOOKING, BOOKED = "booking", "booked"
+LOCKED = "locked"  # final: no changes until unlocked; the cart is what gets booked
 
 _TRIP_COLUMNS = [
     ("id", "TEXT PRIMARY KEY"),
@@ -132,7 +133,8 @@ def watched() -> list[dict]:
     """Trips whose price is being watched (a hold) or whose stay waits to be booked."""
     with _lock, _conn() as c:
         rows = c.execute(
-            "SELECT * FROM trips WHERE status IN (?,?,?) ORDER BY updated_at", (PLANNED, BOOKING, BOOKED)
+            "SELECT * FROM trips WHERE status IN (?,?,?,?) ORDER BY updated_at",
+            (PLANNED, LOCKED, BOOKING, BOOKED),
         ).fetchall()
     out = [_row(r) for r in rows]
     return [

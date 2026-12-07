@@ -123,6 +123,9 @@ def main(argv: list[str] | None = None) -> None:
     from traveldesk import timing
 
     timing.setup_file_log()  # supplier=… ms=… lines also go to logs/timing.log
+    from traveldesk import activity
+
+    activity.install("ops scheduler")
     ap = argparse.ArgumentParser(prog="python -m traveldesk.ops.scheduler")
     ap.add_argument("--once", choices=sorted(JOBS), help="run one job once and exit")
     args = ap.parse_args(argv)

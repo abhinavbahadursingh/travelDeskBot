@@ -41,6 +41,19 @@ _req("ANTHROPIC_API_KEY")  # read by the anthropic SDK itself
 CLAUDE_HAIKU_MODEL = _opt("CLAUDE_HAIKU_MODEL", "claude-haiku-5-5")
 CLAUDE_SONNET_MODEL = _opt("CLAUDE_SONNET_MODEL", "claude-sonnet-5-5")
 
+# Local model (mlx_lm.server, OpenAI-compatible API) tried first for the task kinds in
+# LOCAL_LLM_TASKS; any timeout, error or answer that fails Python's checks falls back to
+# the Anthropic model for that call. Off by default. LOCAL_LLM_MODEL must be the name
+# the server was started with. LOCAL_LLM_TIMEOUT_S covers the queue wait (one call at a
+# time) and the request.
+LOCAL_LLM_ENABLED = _opt("LOCAL_LLM_ENABLED", "false").lower() in ("1", "true", "yes")
+LOCAL_LLM_BASE_URL = _opt("LOCAL_LLM_BASE_URL", "http://127.0.0.1:8080/v1").rstrip("/")
+LOCAL_LLM_MODEL = _opt("LOCAL_LLM_MODEL", "mlx-community/Qwen3-30B-A3B-4bit")
+LOCAL_LLM_TASKS = frozenset(
+    t.strip() for t in _opt("LOCAL_LLM_TASKS", "extract,pick").split(",") if t.strip()
+)
+LOCAL_LLM_TIMEOUT_S = float(_opt("LOCAL_LLM_TIMEOUT_S", "20"))
+
 # LetsFG Developer REST API (search + book with X-API-Key).
 # LETSFG_TOKEN is still accepted as the key for existing .env files.
 LETSFG_API_BASE = _opt("LETSFG_API_BASE", "https://letsfg.co/developers/api/v1").rstrip("/")

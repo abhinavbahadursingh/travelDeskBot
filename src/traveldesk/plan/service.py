@@ -5,7 +5,11 @@
   refine(trip, user, text)     re-runs only the parts the change affects
   choose_flight(trip, user, id)  switch to an alternative or a cheaper fare found by the watch
   hold(trip, user)             re-checks the fare and starts watching its price
-  book(trip, user, details)    books the flight through the normal booking flow, queues the stay
+  lock(trip, user)             makes the plan final: re-checks the fare, builds the cart
+  unlock(trip, user)           back to a plan that can change (the cart goes away)
+  cart_item(trip, user, id, included)  leave the stay out of the cart, or put it back
+  book(trip, user, details)    checks out the cart: the flight through the normal booking
+                               flow, the stay queued (a locked plan only)
   view(trip)                   the public plan (shape.Plan), booking progress included
   watch_once()                 the background job: price re-checks, then the queued stays
 
@@ -78,6 +82,8 @@ def refine(trip_id: str, user: str, text: str, on_done=None) -> dict:
     t = _own(trip_id, user)
     if t["status"] in (store.BOOKING, store.BOOKED):
         raise BookingError(409, "This trip is being booked. Plan a new trip to change it.")
+    if t["status"] == store.LOCKED:
+        raise BookingError(409, "This plan is locked. Unlock it to change it.")
     if t["status"] == store.QUESTION:
         return _rerun(t, "answer", text, (store.QUESTION,), on_done)
     if not (t["state"].get("understanding")):
@@ -89,6 +95,8 @@ def choose_flight(trip_id: str, user: str, flight_id: str) -> dict:
     """Switch to one of the alternatives, or to the cheaper fare the watch found.
     Only the itinerary is laid out again."""
     t = _own(trip_id, user)
+    if t["status"] == store.LOCKED:
+        raise BookingError(409, "This plan is locked. Unlock it to switch flights.")
     if t["status"] not in (store.PLANNED,):
         raise BookingError(409, "Only a finished plan can switch flights.")
     known = _known_offers(t["state"])
@@ -160,12 +168,16 @@ def _run(trip_id: str, run: int, mode: str, text: str) -> None:
     t = store.get(trip_id)
     state = t["state"]
     before = state.get("understanding")
+    seen_days = (state.get("itinerary") or {}).get("days") or []
     emit = lambda kind, data=None: store.add_event(trip_id, run, kind, data)  # noqa: E731
 
     if mode == "switch":
         u = before
         todo: set[str] = set()
         _switch_flight(state, text)
+        change = (
+            f"Switched to the {state['flights']['public']['chosen']['name']} flight; keep everything else."
+        )
         emit("understood", {"facts": u["facts"], "trip": _trip_info(u), "reply": "", "steps": []})
         emit("flights", {"flights": state["flights"]["public"]})
     else:
@@ -174,6 +186,8 @@ def _run(trip_id: str, run: int, mode: str, text: str) -> None:
             state["conversation"].append(text)
         u = und.understand([text] if mode != "start" else state["conversation"], previous=before)
         todo = set(STEPS) if mode != "refine" or not state.get("flights_ok") else und.changed_steps(before, u)
+        if _edits_only(mode, before, u, seen_days):
+            todo = set()  # nothing is searched for a change to the days, even after a failed search
         state["understanding"] = u
         emit(
             "understood",
@@ -187,12 +201,16 @@ def _run(trip_id: str, run: int, mode: str, text: str) -> None:
             return
         if mode == "refine":
             state.pop("price_drop", None)  # a new search replaces any earlier suggestion
+        change = text if mode == "refine" else ""
 
     errors = [e for e in state.get("errors", []) if e["step"] not in todo and e["step"] != "itinerary"]
     results = _run_steps(u, todo, emit, state, errors)
     state.update(results)
     state["errors"] = errors
     note = u.get("reply") or ""
+    if mode != "switch" and _edits_only(mode, before, u, seen_days):
+        _edit_days(trip_id, state, u, text, seen_days, emit)
+        return
     problems: list[str] | None = None
     for attempt in range(2):  # lay out, check, and once more with the problems
         try:
@@ -205,6 +223,8 @@ def _run(trip_id: str, run: int, mode: str, text: str) -> None:
                 note if mode != "start" else "",
                 weather=(state.get("destination") or {}).get("weather") or [],
                 problems=problems,
+                change=change if seen_days else "",
+                previous_days=seen_days,
             )
         except steps.StepError as e:
             if attempt == 0 or not state.get("itinerary"):
@@ -220,6 +240,48 @@ def _run(trip_id: str, run: int, mode: str, text: str) -> None:
         if not problems:
             break
         log.info("trip %s: itinerary failed checks, laying out again: %s", trip_id, problems)
+    plan = _plan(trip_id, store.PLANNED, state)
+    store.update(trip_id, status=store.PLANNED, state=state, plan=plan)
+    emit("plan", plan)
+
+
+def _edits_only(mode: str, before: dict | None, u: dict, seen_days: list[dict]) -> bool:
+    """A change that asks for no new flight, stay or dates is made as edits to the
+    days the traveller has, so nothing else in them moves. What the change asks
+    decides it, not what failed before: a flight search that failed at planning
+    is searched again only when the traveller asks for something that needs it."""
+    return (
+        mode == "refine"
+        and bool(seen_days)
+        and bool(before)
+        and not und.changed_steps(before, u)
+        and (before["start_date"], before["end_date"]) == (u["start_date"], u["end_date"])
+    )
+
+
+def _edit_days(trip_id: str, state: dict, u: dict, text: str, seen_days: list[dict], emit) -> None:
+    laid = state.get("itinerary") or {}
+    try:
+        e = itinerary.edit(
+            u,
+            seen_days,
+            text,
+            (state.get("flights") or {}).get("public"),
+            (state.get("stay") or {}).get("public"),
+            (state.get("destination") or {}).get("places") or [],
+        )
+    except steps.StepError as err:
+        e = {
+            "days": seen_days,
+            "reply": "",
+            "notDone": f"Couldn't change the days right now ({err}). Try again.",
+        }
+    state["itinerary"] = {
+        "days": e["days"],
+        "tips": laid.get("tips") or [],
+        "reply": e["reply"] or u.get("reply") or "",
+        "notDone": e["notDone"],
+    }
     plan = _plan(trip_id, store.PLANNED, state)
     store.update(trip_id, status=store.PLANNED, state=state, plan=plan)
     emit("plan", plan)
@@ -381,7 +443,13 @@ def _plan(trip_id: str, status: str, state: dict, *, question: dict | None = Non
         "costs": cost,
         "headsUp": _heads_up(u, cost) if status != store.QUESTION else [],
         "checks": [],
+        # What the last change asked for that the layout couldn't do.
+        "notDone": laid.get("notDone") or "",
+        "layoutRequests": u.get("layout_requests") or [],
+        "cart": state.get("cart") if status in (store.LOCKED, store.BOOKING, store.BOOKED) else None,
     }
+    if plan["notDone"]:
+        plan["headsUp"].insert(0, "Not changed: " + plan["notDone"])
     if status != store.QUESTION and laid["days"]:
         plan["checks"] = checks.run(u, plan)
         plan["headsUp"] += [ln for ln in checks.heads_up(plan["checks"]) if ln not in plan["headsUp"]]
@@ -487,9 +555,21 @@ def hold(trip_id: str, user: str) -> dict:
     if t["status"] != store.PLANNED:
         raise BookingError(409, "Only a finished plan can be held.")
     state = t["state"]
+    message = _recheck_fare(state, "hold")
+    held = _start_watching(state)
+    plan = _plan(trip_id, store.PLANNED, state)
+    plan["reply"] = message or "Watching the flight price. I'll tell you if it drops."
+    store.update(trip_id, state=state, plan=plan)
+    store.add_event(trip_id, t["run"], "hold", {"hold": held, "message": plan["reply"]})
+    return {"heldUntil": held["heldUntil"], "watching": True, "message": plan["reply"], "plan": plan}
+
+
+def _recheck_fare(state: dict, doing: str) -> str:
+    """Search the chosen flight again so booking uses a fresh search. The fare
+    message when its price moved; 409 when it isn't on sale any more."""
     priv = ((state.get("flights") or {}).get("private")) or {}
     if not priv.get("chosen_id"):
-        raise BookingError(409, "This plan has no flight to hold.")
+        raise BookingError(409, f"This plan has no flight to {doing}.")
     message = ""
     chosen = _known_offers(state).get(priv["chosen_id"])
     if chosen and not (priv.get("split") and chosen is priv["split"]):
@@ -498,7 +578,9 @@ def hold(trip_id: str, user: str) -> dict:
             raise BookingError(502, fresh.get("message") or "Couldn't check the fare right now.")
         same = next((o for o in fresh["offers"] if _signature(o) == _signature(chosen)), None)
         if not same:
-            raise BookingError(409, "That flight isn't on sale any more. Pick another flight, then hold.")
+            raise BookingError(
+                409, f"That flight isn't on sale any more. Pick another flight, then {doing} the plan."
+            )
         was, now = offer_logic.price(chosen), offer_logic.price(same)
         priv["search_id"] = fresh["search_id"]
         priv["offers"] = [same, *[o for o in priv["offers"] if str(o.get("id")) != priv["chosen_id"]]]
@@ -506,6 +588,10 @@ def hold(trip_id: str, user: str) -> dict:
         state["flights"]["public"]["chosen"] = steps.flight_view(same)
         if was and now and abs(now - was) >= 1:
             message = f"The fare is now {_money(now)} (was {_money(was)})."
+    return message
+
+
+def _start_watching(state: dict) -> dict:
     stay = (state.get("stay") or {}).get("public")
     held = {
         "heldUntil": stay.get("rateHeldUntil") if stay else None,
@@ -514,11 +600,132 @@ def hold(trip_id: str, user: str) -> dict:
         "checked_at": time.time(),
     }
     state["hold"] = held
+    return held
+
+
+# --- lock and cart ------------------------------------------------------------------------
+
+
+def lock(trip_id: str, user: str) -> dict:
+    """Make the plan final: the fare is searched again (so checkout books a fresh
+    fare), its price is watched, and the plan becomes a cart. Nothing in the plan
+    changes until it is unlocked."""
+    t = _own(trip_id, user)
+    if t["status"] == store.LOCKED:
+        return {"plan": view(trip_id, user), "message": "This plan is already locked."}
+    if t["status"] != store.PLANNED:
+        raise BookingError(409, "Only a finished plan can be locked.")
+    state = t["state"]
+    message = _recheck_fare(state, "lock")
+    _start_watching(state)
+    state["cart"] = _cart(state)
+    plan = _plan(trip_id, store.LOCKED, state)
+    plan["reply"] = " ".join(p for p in (message, "Plan locked. Review your cart, then check out.") if p)
+    store.update(trip_id, status=store.LOCKED, state=state, plan=plan)
+    store.add_event(trip_id, t["run"], "locked", {"plan": plan})
+    return {"plan": view(trip_id, user), "message": plan["reply"]}
+
+
+def unlock(trip_id: str, user: str) -> dict:
+    t = _own(trip_id, user)
+    if t["status"] == store.PLANNED:
+        return {"plan": view(trip_id, user), "message": "This plan isn't locked."}
+    if t["status"] != store.LOCKED:
+        raise BookingError(409, "This trip is being booked and can't be unlocked.")
+    state = t["state"]
+    state.pop("cart", None)
     plan = _plan(trip_id, store.PLANNED, state)
-    plan["reply"] = message or "Watching the flight price. I'll tell you if it drops."
+    plan["reply"] = "Plan unlocked. Tell me what to change."
+    store.update(trip_id, status=store.PLANNED, state=state, plan=plan)
+    store.add_event(trip_id, t["run"], "unlocked", {"plan": plan})
+    return {"plan": view(trip_id, user), "message": plan["reply"]}
+
+
+def cart_item(trip_id: str, user: str, item_id: str, included: bool) -> dict:
+    """Leave the stay out of the cart (book only the flight) or put it back.
+    The flight can't be left out: it is what the stay is booked after."""
+    t = _own(trip_id, user)
+    if t["status"] != store.LOCKED:
+        raise BookingError(409, "Lock the plan first to change the cart.")
+    state = t["state"]
+    cart = state.get("cart") or _cart(state)
+    item = next((i for i in cart["items"] if i["id"] == item_id), None)
+    if not item:
+        raise BookingError(404, "That isn't in the cart.")
+    if item["required"] and not included:
+        raise BookingError(409, f"The {item['kind']} can't be left out of the cart.")
+    item["included"] = bool(included)
+    _cart_total(cart)
+    state["cart"] = cart
+    plan = _plan(trip_id, store.LOCKED, state)
+    plan["reply"] = (
+        ("Added " if included else "Left out ")
+        + item["title"]
+        + ("." if included else ". Book it yourself later if you still need it.")
+    )
     store.update(trip_id, state=state, plan=plan)
-    store.add_event(trip_id, t["run"], "hold", {"hold": held, "message": plan["reply"]})
-    return {"heldUntil": held["heldUntil"], "watching": True, "message": plan["reply"], "plan": plan}
+    store.add_event(trip_id, t["run"], "cart", {"plan": plan})
+    return {"plan": view(trip_id, user), "message": plan["reply"]}
+
+
+def _cart(state: dict) -> dict:
+    """What checkout books, priced from the plan: the flight (fare just re-checked)
+    and the stay. Food, transport and entries are paid on the trip."""
+    u = state.get("understanding") or {}
+    info = _trip_info(u)
+    chosen = ((state.get("flights") or {}).get("public") or {}).get("chosen")
+    stay = (state.get("stay") or {}).get("public")
+    pax = info["pax"]
+    who = f"{pax} traveller" + ("s" if pax != 1 else "")
+    items = []
+    if chosen:
+        route = f"{info['from']} → {info['to']}" + (" and back" if chosen.get("back") else "")
+        items.append(
+            {
+                "id": "flight",
+                "kind": "flight",
+                "title": f"{route} · {chosen['name']}",
+                "sub": " · ".join(p for p in (chosen.get("sub"), who) if p),
+                "price": chosen.get("price"),
+                "required": True,
+                "included": True,
+                "note": "Booked first, with the usual approval and payment."
+                + (" Two tickets." if chosen.get("twoTickets") else ""),
+            }
+        )
+    if stay and (state.get("stay") or {}).get("rate"):
+        nights = stay.get("nights")
+        items.append(
+            {
+                "id": "stay",
+                "kind": "stay",
+                "title": stay["name"],
+                "sub": " · ".join(
+                    p
+                    for p in (
+                        f"{nights} night{'s' if nights != 1 else ''}" if nights else "",
+                        stay.get("sub"),
+                    )
+                    if p
+                ),
+                "price": stay.get("price"),
+                "required": False,
+                "included": True,
+                "note": "Booked 24 hours after the flight is ticketed (LetsFG sells them a day apart).",
+            }
+        )
+    cart = {
+        "items": items,
+        "currency": config.CURRENCY,
+        "lockedAt": datetime.now().isoformat(timespec="seconds"),
+        "notInCart": "Food, local transport and entry tickets are paid during the trip.",
+    }
+    return _cart_total(cart)
+
+
+def _cart_total(cart: dict) -> dict:
+    cart["total"] = round(sum(i["price"] or 0 for i in cart["items"] if i["included"]), 2)
+    return cart
 
 
 def _money(v: float) -> str:
@@ -588,7 +795,9 @@ def book(trip_id: str, user: str, details: dict | None = None) -> dict:
     hours apart, so the stay is queued and booked once the flight is ticketed and
     the gap has passed."""
     t = _own(trip_id, user)
-    if t["status"] != store.PLANNED:
+    if t["status"] == store.PLANNED:
+        raise BookingError(409, "Lock the plan first, then check out the cart.")
+    if t["status"] != store.LOCKED:
         raise BookingError(
             409,
             "This trip can't be booked now."
@@ -596,6 +805,8 @@ def book(trip_id: str, user: str, details: dict | None = None) -> dict:
             else "This trip is already being booked.",
         )
     state = t["state"]
+    cart = state.get("cart") or _cart(state)
+    with_stay = any(i["id"] == "stay" and i["included"] for i in cart["items"])
     priv = ((state.get("flights") or {}).get("private")) or {}
     if not priv.get("chosen_id") or not (priv.get("search_id") or priv.get("split")):
         raise BookingError(409, "This plan has no flight to book.")
@@ -613,7 +824,7 @@ def book(trip_id: str, user: str, details: dict | None = None) -> dict:
     row_id = web_booking.confirm_and_book(search, priv["chosen_id"], user, details)
     stay = state.get("stay") or {}
     state["flight_booking"] = row_id
-    if stay.get("rate"):
+    if stay.get("rate") and with_stay:
         state["stay_booking"] = {
             "status": "queued",
             "message": "Booked once the flight is ticketed and LetsFG allows it (24 hours later).",
@@ -788,7 +999,7 @@ def watch_once(slack_client=None) -> None:
             hold_ = t["state"].get("hold") or {}
             start_date = (t["state"].get("understanding") or {}).get("start_date")
             if (
-                t["status"] == store.PLANNED
+                t["status"] in (store.PLANNED, store.LOCKED)
                 and hold_.get("watching")
                 and start_date
                 and date.fromisoformat(start_date) > trip.today()

@@ -65,7 +65,12 @@ def test_slack_search_writes_one_timing_row(stub_ai_and_search):
     assert all(row[s] is not None for s in STAGES)
     assert sum(row[s] for s in STAGES) == pytest.approx(row["total_ms"], abs=len(STAGES))
     usage = db.usage_for_booking(row["booking_id"])
-    assert [u["task_kind"] for u in usage] == ["extract", "pick"]
+    # booking_rule logs its check too (provider 'rule'), before the model pick
+    assert [(u["task_kind"], u["provider"]) for u in usage] == [
+        ("extract", "claude"),
+        ("pick", "rule"),
+        ("pick", "claude"),
+    ]
     assert all(u["duration_ms"] is not None for u in usage)
 
 
