@@ -1,9 +1,12 @@
 """/api/plan: the trip planner's HTTP API (traveldesk.plan.service does the work).
 
-  POST /api/plan/understand         {text} → 200 {heard, said, facts}: what the request says, read
+  POST /api/plan/understand         {text, package_slug?} → 200 {heard, said, facts}: what the request says, read
                                     the same way as planning, but nothing is searched. The page shows
                                     it to confirm, asks only what's missing, then POSTs /api/plan.
-  POST /api/plan                    {text, tripId?}  → 202 {tripId}; with tripId it is a refine
+  POST /api/plan                    {text, tripId?, package_slug?}  → 202 {tripId}; with tripId it
+                                    is a refine. package_slug: start from that package (traveldesk/
+                                    packages.py): its request and settings are merged with the text,
+                                    the traveller's words winning; the text may then be empty.
   GET  /api/plan/<id>               the plan (shape.Plan) with booking progress, for reloads and links
   GET  /api/plan/<id>/stream        SSE: understood, flights, stays, destination, question, plan,
                                     error (then hold, price_drop, booking with ?follow=1).
@@ -59,7 +62,21 @@ def create(_m, body) -> Response:
     from traveldesk.web import booking
 
     booking.require_traveller(user)  # the same checks as a /book search
-    return 202, service.start(user, text)
+    return 202, service.start(user, text, package=_package(body))
+
+
+def _package(body: dict) -> dict | None:
+    """The package a new trip starts from (body.package_slug), or None. 404 if it's unknown."""
+    slug = str(body.get("package_slug") or "").strip()
+    if not slug:
+        return None
+    from traveldesk import packages
+    from traveldesk.web import booking
+
+    try:
+        return packages.for_planner(slug)
+    except packages.PackageError as e:
+        raise booking.BookingError(404, "That package isn't available. Pick another one.") from e
 
 
 # What the page needs from a reading to confirm it and ask only the rest.
@@ -75,11 +92,20 @@ def understand_only(_m, body) -> Response:
     from traveldesk.web import booking
 
     booking.require_traveller(str(body.get("user") or ""))
-    text = service._text(body.get("text"))
+    package = _package(body)
+    if package:
+        from traveldesk import packages
+
+        raw = str(body.get("text") or "").strip()
+        conversation = packages.conversation(package, service._text(raw) if raw else "")
+    else:
+        conversation = [service._text(body.get("text"))]
     try:
-        u = und.understand([text])
+        u = und.understand(conversation)
     except und.UnderstandError as e:
         raise booking.BookingError(502, f"Couldn't read that: {e}") from e
+    if package:
+        u = packages.apply_settings(u, package["settings"])
     said = sorted({f["key"] for f in u["facts"] if f.get("said") and f.get("key")})
     return 200, {"heard": {k: u.get(k) for k in HEARD_KEYS}, "said": said, "facts": u["facts"]}
 

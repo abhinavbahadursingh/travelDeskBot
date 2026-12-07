@@ -5,7 +5,7 @@
           every one must match; month: 1–12 (open that month; default: open today).
           Out-of-season packages come back in `upcoming` with season.opensIn.
   GET /api/packages/<slug>
-        → the package, with planText: what "Plan this trip" puts in the /plan box.
+        → the package. "Plan this trip" sends its slug as package_slug to POST /api/plan.
 
 Read-only and open (no sign-in): browsing books nothing. Packages carry no price;
 the planner prices each trip live. Create/update: scripts/seed_packages.py.

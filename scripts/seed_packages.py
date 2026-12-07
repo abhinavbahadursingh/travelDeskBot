@@ -30,9 +30,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Deleted {args.delete}.")
         return 0
     if args.list:
-        found = packages.search()
-        for p in found["packages"] + found["upcoming"]:
+        today = packages._today()
+        for row in packages._rows(active_only=False):  # inactive ones too: this is the admin view
+            p = packages.public(row, today)
             note = "" if p["season"]["inSeason"] else f"  (opens in {p['season']['opensIn']})"
+            if not row.is_active:
+                note += "  (inactive)"
             print(f"{p['slug']:45} {p['type']:10} {p['nights']:>2} nights{note}")
         return 0
 

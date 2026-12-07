@@ -309,6 +309,29 @@ def test_plan_streams_each_step_then_the_plan(world):
     assert world["last_fields"]["return_date"] == END  # round trip by default
 
 
+def test_a_package_start_reads_the_travellers_words_first_and_theirs_win(world, claude):
+    """POST /api/plan {package_slug}: the package's request follows the traveller's words,
+    and its settings fill only what they left open (traveldesk/packages.py)."""
+    claude.readings = [reading(stay_style="budget", facts=[{"key": "stay", "label": "Budget", "said": True}])]
+    pkg = {"slug": "goa-beach", "title": "Goa beach break", "request": "3 days in Goa, near the beach",
+           "settings": {"stay_style": "upscale", "pace": "relaxed", "food": "vegetarian"}}  # fmt: skip
+    trip_id = service.start(USER, "From Mumbai, a budget hotel", package=pkg)["tripId"]
+    t = wait_status(trip_id, store.PLANNED)
+    [(task, sent)] = [c for c in claude.sent if c[0] == "understand"]
+    assert sent.index("From Mumbai, a budget hotel") < sent.index("3 days in Goa, near the beach")
+    assert "upscale" not in sent and "vegetarian" not in sent  # settings aren't stuffed into the text
+    u = t["state"]["understanding"]
+    assert u["stay_style"] == "budget"  # the traveller's words win
+    assert (u["pace"], u["diet"]) == ("relaxed", "vegetarian")  # the package fills the rest
+    assert t["state"]["package"]["slug"] == "goa-beach"
+    # with no words of their own the package alone starts the trip
+    claude.readings = [reading()]
+    trip_id = service.start(USER, "", package=pkg)["tripId"]
+    assert wait_status(trip_id, store.PLANNED)["state"]["understanding"]["stay_style"] == "upscale"
+    with pytest.raises(BookingError):
+        service.start(USER, "")
+
+
 def test_question_pauses_and_the_answer_resumes(world, claude):
     claude.readings = [reading(start_date=None, end_date=None), reading()]
     trip_id = service.start(USER, "Goa from Mumbai")["tripId"]

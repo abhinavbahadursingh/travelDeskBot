@@ -1,9 +1,10 @@
 """Holiday and pilgrimage packages: curated, tagged, ready-made planner requests.
 
 A package is NOT a bundled booking. It holds no price and books nothing. "Plan this
-trip" hands `plan_text(pkg)` to the trip planner (/plan), which prices it live,
-lets the traveller change it by chat or voice, and books each part on its own
-through lock → cart → checkout. LetsFG refuses a flight and a hotel sold together
+trip" sends the package's slug with the traveller's own words to the trip planner
+(POST /api/plan {text, package_slug}). The planner reads both, the traveller's words
+winning (conversation(), apply_settings()), prices the trip live, lets the traveller
+change it by chat or voice, and books each part on its own through lock → cart → checkout. LetsFG refuses a flight and a hotel sold together
 within 24 hours (EU package-travel law, clients/letsfg_rest.py), so a package never
 tries to bundle them.
 
@@ -26,16 +27,14 @@ from traveldesk.ops.models import Package, PackageType
 TAG_GROUPS = ("inclusions", "amenities", "meal_plan", "accessibility", "season")
 TYPES = tuple(t.value for t in PackageType)
 
-# planner_settings keys and how each becomes a sentence of the planner's request. They
-# match what the planner reads (plan/understand.py), so it takes them like typed words.
+# planner_settings keys. Each fills one field of the planner's reading (plan/understand.py),
+# only where the traveller's own words left it open: see apply_settings().
 STAY_STYLES = ("any", "budget", "mid", "upscale")
 FLIGHT_PREFS = ("best", "cheapest", "nonstop", "fastest")
 PACES = ("relaxed", "balanced", "packed")
 SETTING_KEYS = ("stay_near", "stay_style", "activities", "pace", "food", "flight_pref", "purpose")
 
-# The /plan box takes 300 characters (UI Composer maxLength; the planner itself takes 500,
-# plan/service.py MAX_TEXT). Leave 90 of them for the traveller's own words: where from, when, who.
-MAX_PLAN_TEXT = 210
+MAX_REQUEST = 400  # planner_request: the package's part of what the planner reads
 _SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
@@ -52,31 +51,63 @@ def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-")
 
 
-# --- the text the planner gets ------------------------------------------------------
+# --- what the planner gets ------------------------------------------------------------
+
+# setting → (field of the planner's reading, its fact key, values that mean "not set")
+_SETTING_FIELDS = {
+    "stay_near": ("stay_near", "stay", ("",)),
+    "stay_style": ("stay_style", "stay", ("", "any")),
+    "pace": ("pace", "pace", ("",)),
+    "food": ("diet", "diet", ("",)),
+    "flight_pref": ("flight_pref", "flights", ("",)),
+    "purpose": ("purpose", "purpose", ("",)),
+}
+FALLBACK = "Use it only for what the traveller's own words above leave open; where they differ, the traveller's words win."
 
 
-def plan_text(request: str, settings: dict | None) -> str:
-    """The package's request plus its settings, as one sentence block for /plan."""
-    s = settings or {}
-    parts = [request.strip().rstrip(".") + "."]
-    if s.get("stay_near"):
-        parts.append(f"Stay near {s['stay_near']}.")
-    if s.get("stay_style") and s["stay_style"] != "any":
-        parts.append(
-            {"budget": "Budget stay.", "mid": "Mid-range stay.", "upscale": "Upscale stay."}[s["stay_style"]]
-        )
-    if s.get("activities"):
-        parts.append("Include " + ", ".join(s["activities"]) + ".")
-    if s.get("pace"):
-        parts.append(f"{s['pace'].capitalize()} pace.")
-    if s.get("food"):
-        parts.append(f"Food: {s['food']}.")
-    if s.get("flight_pref"):
-        parts.append({"best": "Best flight.", "cheapest": "Cheapest flight.", "nonstop": "Nonstop flight.",
-                      "fastest": "Fastest flight."}[s["flight_pref"]])  # fmt: skip
-    if s.get("purpose"):
-        parts.append(f"Purpose: {s['purpose']}.")
-    return " ".join(parts)
+def conversation(pkg: dict, text: str) -> list[str]:
+    """What the planner reads for a trip started from a package: the traveller's own words
+    first, then the package's request, marked as the fallback. The settings are not in it:
+    apply_settings() fills them in afterwards, so the model can't let them win."""
+    request = pkg["request"].strip().rstrip(".")
+    line = f'Package the traveller picked, "{pkg["title"]}": {request}.'
+    text = (text or "").strip()
+    return [text, f"{line} {FALLBACK}"] if text else [line]
+
+
+def apply_settings(u: dict, settings: dict | None) -> dict:
+    """The planner's reading with the package's settings filled in where the traveller
+    didn't set them: a field the traveller said (its fact is `said`) and gave a value keeps
+    that value. Activities are added to the traveller's, never replace them."""
+    out = dict(u)
+    said = {f.get("key") for f in out.get("facts") or [] if isinstance(f, dict) and f.get("said")}
+    for key, value in (settings or {}).items():
+        if key == "activities":
+            have = list(out.get("activities") or [])
+            seen = {h.lower() for h in have}
+            out["activities"] = have + [a for a in value if a.lower() not in seen]
+            continue
+        if key not in _SETTING_FIELDS:
+            continue
+        field, fact, unset = _SETTING_FIELDS[key]
+        if fact in said and (out.get(field) or "") not in unset:
+            continue  # the traveller said it: theirs wins
+        out[field] = value
+    return out
+
+
+def for_planner(slug: str) -> dict:
+    """{slug, title, request, settings} of an active package, for POST /api/plan.
+    Raises PackageError("package_slug", …) when there is none."""
+    for p in _rows():
+        if p.slug == slug:
+            return {
+                "slug": p.slug,
+                "title": p.title,
+                "request": p.planner_request,
+                "settings": dict(p.planner_settings or {}),
+            }
+    raise PackageError("package_slug", "no such package, or it isn't offered now")
 
 
 # --- checking data --------------------------------------------------------------------
@@ -180,11 +211,7 @@ def validate(data: dict) -> dict:
     if settings.get("activities"):
         clean["activities"] = _words(settings["activities"], "planner_settings.activities")
 
-    request = _str(data, "planner_request", MAX_PLAN_TEXT)
-    if len(plan_text(request, clean)) > MAX_PLAN_TEXT:
-        raise PackageError(
-            "planner_request", f"request and settings together pass {MAX_PLAN_TEXT} characters"
-        )
+    request = _str(data, "planner_request", MAX_REQUEST)
 
     return {
         "slug": slug,
@@ -298,7 +325,6 @@ def public(p: Package, today: date, month: int | None = None) -> dict:
         "summary": p.summary,
         "plannerRequest": p.planner_request,
         "plannerSettings": dict(p.planner_settings or {}),
-        "planText": plan_text(p.planner_request, p.planner_settings),
     }
 
 

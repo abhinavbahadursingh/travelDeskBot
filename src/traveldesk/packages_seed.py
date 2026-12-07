@@ -4,8 +4,9 @@ No prices here, on purpose: the planner prices each trip live. Every religious o
 timing claim is marked TODO-VERIFY for a person to check before launch; the
 temple times themselves live in plan/sights.py with their sources.
 
-Char Dham is seasonal. Its dates are set each year from the temple committee's
-announcement; the ones below are placeholders from "roughly May–November".
+Char Dham is seasonal and inactive (needs multi-city planner). Its dates are set each
+year from the temple committee's announcement; the ones below are placeholders from
+"roughly May–November".
 """
 
 from __future__ import annotations
@@ -136,6 +137,10 @@ SEED: list[dict] = [
     },
     {
         "slug": "char-dham-yatra",
+        # Not offered yet: needs multi-city planner. The planner plans one destination at a
+        # time; Char Dham is four shrines on a 10-night road trip. Keep the row; set
+        # is_active back to True once the planner can lay out several stops.
+        "is_active": False,
         "title": "Char Dham Yatra: Yamunotri, Gangotri, Kedarnath, Badrinath",
         "destination": "Char Dham",
         "type": "pilgrimage",

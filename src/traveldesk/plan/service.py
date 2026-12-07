@@ -55,11 +55,32 @@ TERMINAL = ("question", "plan", "error")
 
 
 def start(
-    user: str, text: str, *, source: str = "web", slack: tuple[str, str] | None = None, on_done=None
+    user: str,
+    text: str,
+    *,
+    source: str = "web",
+    slack: tuple[str, str] | None = None,
+    on_done=None,
+    package: dict | None = None,
 ) -> dict:
-    text = _text(text)
-    t = store.create(user, text, source)
-    state = {"conversation": [text]}
+    """package: packages.for_planner() of the package the trip starts from. Its request is
+    read after the traveller's words (theirs win), and its settings fill only what the
+    traveller left open (packages.apply_settings). The text may then be empty."""
+    text = _text(text) if not package or str(text or "").strip() else ""
+    if package:
+        from traveldesk import packages
+
+        conversation = packages.conversation(package, text)
+    else:
+        conversation = [text]
+    t = store.create(user, text or package["title"], source)
+    state: dict = {"conversation": conversation}
+    if package:
+        state["package"] = {
+            "slug": package["slug"],
+            "title": package["title"],
+            "settings": package["settings"],
+        }
     fields = {"state": state}
     if slack:
         fields |= {"slack_channel": slack[0], "slack_ts": slack[1]}
@@ -185,6 +206,10 @@ def _run(trip_id: str, run: int, mode: str, text: str) -> None:
         if mode != "start":
             state["conversation"].append(text)
         u = und.understand([text] if mode != "start" else state["conversation"], previous=before)
+        if mode == "start" and state.get("package"):
+            from traveldesk import packages
+
+            u = packages.apply_settings(u, state["package"]["settings"])
         todo = set(STEPS) if mode != "refine" or not state.get("flights_ok") else und.changed_steps(before, u)
         if _edits_only(mode, before, u, seen_days):
             todo = set()  # nothing is searched for a change to the days, even after a failed search

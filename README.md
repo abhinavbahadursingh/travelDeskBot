@@ -249,8 +249,11 @@ the authorization code are never logged.
 A package is a curated, tagged, ready-made planner request. It is **not** a bundled
 booking and stores **no price**: LetsFG books a flight and a hotel separately and
 refuses the second one for the same traveller for 24 hours (EU package-travel law,
-`clients/letsfg_rest.py`). "Plan this trip" puts the package's text in the `/plan`
-box, and the usual flow takes over: questions → plan (priced live) → lock → cart → checkout.
+`clients/letsfg_rest.py`). "Plan this trip" opens `/plan?package=<slug>`, which shows the
+package as a chip above an empty box; the traveller adds their own words (where from, when,
+who) and the page sends `POST /api/plan {text, package_slug}`. The server merges the
+package's request and settings with that text, **the traveller's words winning**, and the
+usual flow takes over: questions → plan (priced live) → lock → cart → checkout.
 
 - Table `ops_packages` (migration 0008, `ops/models.py` `Package`); logic in `traveldesk/packages.py`.
 - Read API, open, no sign-in: `GET /api/packages?type=&tags=a,b&destination=&month=` and
@@ -258,10 +261,13 @@ box, and the usual flow takes over: questions → plan (priced live) → lock �
   back under `upcoming` with `season.opensIn`.
 - Create/update for now: `python scripts/seed_packages.py` (upserts `packages_seed.py` by
   slug; `--list`, `--delete SLUG`). Run `alembic upgrade head` first.
-- Char Dham's `seasonal_open`/`seasonal_close` are placeholders: set them each year to the
-  dates the temple committees announce.
-- Package text (request + settings) is capped at 210 characters so the traveller has room
-  in the 300-character `/plan` box for where from and when.
+- How the merge works (`packages.conversation`, `packages.apply_settings`): the planner reads
+  the traveller's words first and the package's request after, marked as the fallback. The
+  settings are not put in the text; they fill a field of the planner's reading only where
+  the traveller didn't say it. Activities are added to the traveller's.
+- Char Dham is seeded with `is_active=False` (needs a multi-city planner; the planner plans
+  one destination at a time). Its `seasonal_open`/`seasonal_close` are placeholders: set
+  them each year to the dates the temple committees announce.
 - Temple times live in `plan/sights.py`. Rows with `verified=False` are candidates for a
   person to check; the planner shows "Check timings" for them and ignores their closed days.
 

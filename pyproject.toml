@@ -23,8 +23,10 @@ dependencies = [
     "apscheduler>=3.10,<4",
     # airport → time zone (flight times outside India)
     "airportsdata>=20240316",
-    # public, optional and state holidays for festival warnings on a plan
-    "holidays>=0.83,<1",
+    # public, optional and state holidays for festival warnings on a plan. Pinned: newer
+    # releases change India's data (0.110: Holi becomes public, Islamic dates stop being
+    # estimated), which changes the warnings and tests/test_plan_events.py.
+    "holidays==0.83",
 ]
 
 [project.optional-dependencies]

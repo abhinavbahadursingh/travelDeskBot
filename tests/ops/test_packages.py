@@ -27,10 +27,22 @@ def _slugs(items):
     return {p["slug"] for p in items}
 
 
+CHAR_DHAM = next(i for i in SEED if i["slug"] == "char-dham-yatra")
+
+
+@pytest.fixture
+def char_dham_on(seeded):
+    """Char Dham is seeded inactive (needs multi-city planner); its season logic is still
+    tested with it switched on."""
+    packages.upsert({**CHAR_DHAM, "is_active": True})
+    return seeded
+
+
 def test_seed_has_the_five_pilgrimages_and_no_prices(seeded):
+    assert {i["destination"] for i in SEED} == {"Varanasi", "Tirupati", "Amritsar", "Shirdi", "Char Dham"}
     found = packages.search(today=JUN)
     every = found["packages"] + found["upcoming"]
-    assert {p["destination"] for p in every} == {"Varanasi", "Tirupati", "Amritsar", "Shirdi", "Char Dham"}
+    assert {p["destination"] for p in every} == {"Varanasi", "Tirupati", "Amritsar", "Shirdi"}
     assert all(p["type"] == "pilgrimage" for p in every)
     for p in every:
         text = repr(p).lower()
@@ -47,6 +59,14 @@ def test_upsert_creates_then_updates_by_slug(ops_session):
     assert not packages.delete(item["slug"])
 
 
+def test_char_dham_is_kept_but_not_offered(seeded):
+    assert CHAR_DHAM["is_active"] is False
+    assert packages.get("char-dham-yatra", today=JUN) is None
+    assert "char-dham-yatra" not in _slugs(packages.search(month=5, today=DEC)["packages"])
+    with pytest.raises(packages.PackageError):
+        packages.for_planner("char-dham-yatra")
+
+
 def test_inactive_packages_are_hidden(seeded):
     packages.upsert({**SEED[0], "is_active": False})
     assert SEED[0]["slug"] not in _slugs(packages.search(today=JUN)["packages"])
@@ -55,19 +75,19 @@ def test_inactive_packages_are_hidden(seeded):
 
 def test_filters_by_type_tags_and_destination(seeded):
     assert packages.search(type="holiday", today=JUN)["packages"] == []
-    assert len(packages.search(type="pilgrimage", today=JUN)["packages"]) == 5
+    assert len(packages.search(type="pilgrimage", today=JUN)["packages"]) == 4
     # every tag must match, from any group, any case
     got = packages.search(tags=["Ganga aarti", "boat ride"], today=JUN)["packages"]
     assert _slugs(got) == {"varanasi-kashi-vishwanath-ganga-aarti"}
     assert _slugs(packages.search(tags=["langar"], today=JUN)["packages"]) == {"amritsar-golden-temple"}
     assert packages.search(tags=["langar", "boat ride"], today=JUN)["packages"] == []
-    assert _slugs(packages.search(destination="char dham", today=JUN)["packages"]) == {"char-dham-yatra"}
+    assert packages.search(destination="char dham", today=JUN)["packages"] == []  # inactive
     assert _slugs(packages.search(destination="Shirdi", today=JUN)["packages"]) == {"shirdi-sai-baba"}
     chips = packages.search(today=JUN)["tags"]
-    assert "vegetarian" in chips["meal_plan"] and "high altitude" in chips["accessibility"]
+    assert "vegetarian" in chips["meal_plan"] and "high altitude" not in chips["accessibility"]
 
 
-def test_char_dham_is_hidden_out_of_season_with_its_opening_month(seeded):
+def test_char_dham_is_hidden_out_of_season_with_its_opening_month(char_dham_on):
     found = packages.search(today=DEC)
     assert "char-dham-yatra" not in _slugs(found["packages"])
     [up] = found["upcoming"]
@@ -77,7 +97,7 @@ def test_char_dham_is_hidden_out_of_season_with_its_opening_month(seeded):
     assert "char-dham-yatra" in _slugs(packages.search(today=JUN)["packages"])
 
 
-def test_month_filter_uses_the_season_and_puts_best_months_first(seeded):
+def test_month_filter_uses_the_season_and_puts_best_months_first(char_dham_on):
     may = packages.search(month=5, today=DEC)
     assert "char-dham-yatra" in _slugs(may["packages"]) and may["upcoming"] == []
     assert may["packages"][0]["slug"] == "char-dham-yatra"  # the only one whose best months include May
@@ -94,17 +114,48 @@ def test_best_time_reads_as_a_range():
     assert packages._month_range([]) == ""
 
 
-def test_plan_text_fits_the_planner_and_carries_the_settings(seeded):
-    from traveldesk.plan import service
+def test_the_planner_gets_the_slugs_request_and_settings_not_stuffed_text(seeded):
+    v = packages.for_planner("varanasi-kashi-vishwanath-ganga-aarti")
+    item = next(i for i in SEED if i["slug"] == v["slug"])
+    assert v["request"] == item["planner_request"] and v["settings"] == item["planner_settings"]
+    assert "planText" not in packages.get(v["slug"])
+    # the traveller's words come first; the package's request after, marked as the fallback
+    own, pkg = packages.conversation(v, "From Delhi, 12–14 Feb, two of us, a budget hotel")
+    assert own == "From Delhi, 12–14 Feb, two of us, a budget hotel"
+    assert item["planner_request"].rstrip(".") in pkg and "traveller's words win" in pkg
+    assert "Stay near" not in pkg and "vegetarian" not in pkg  # settings are not stuffed in
+    [only] = packages.conversation(v, "  ")
+    assert "traveller's words win" not in only
+    with pytest.raises(packages.PackageError):
+        packages.for_planner("nowhere")
 
-    for item in SEED:
-        p = packages.get(item["slug"], today=JUN)
-        assert p["planText"].startswith(item["planner_request"])
-        assert len(p["planText"]) <= packages.MAX_PLAN_TEXT <= 300 - 90  # room left in the /plan box
-        assert service._text(p["planText"]) == p["planText"]  # the planner takes it as it is
-    v = packages.get("varanasi-kashi-vishwanath-ganga-aarti")["planText"]
-    assert "Stay near the ghats." in v and "Food: vegetarian." in v
-    assert "Relaxed pace." in v and "Mid-range stay." in v
+
+def _reading(**over):
+    return {"stay_near": "", "stay_style": "any", "pace": "balanced", "diet": "", "flight_pref": "best",
+            "purpose": "", "activities": ["shopping"], "facts": []} | over  # fmt: skip
+
+
+def test_settings_fill_only_what_the_traveller_left_open():
+    settings = {"stay_near": "the ghats", "stay_style": "mid", "pace": "relaxed", "food": "vegetarian",
+                "activities": ["Ganga aarti", "Shopping"]}  # fmt: skip
+    u = packages.apply_settings(_reading(), settings)
+    assert (u["stay_near"], u["stay_style"], u["pace"], u["diet"]) == (
+        "the ghats",
+        "mid",
+        "relaxed",
+        "vegetarian",
+    )
+    assert u["activities"] == ["shopping", "Ganga aarti"]  # added, not replaced, no repeat
+    said = [
+        {"key": "stay", "label": "Budget hotel", "said": True},
+        {"key": "pace", "label": "Packed", "said": True},
+    ]
+    u = packages.apply_settings(_reading(stay_style="budget", pace="packed", facts=said), settings)
+    assert (u["stay_style"], u["pace"]) == ("budget", "packed")  # the traveller's words win
+    assert u["diet"] == "vegetarian"  # what they didn't say still comes from the package
+    # a fact the model guessed (said=False) doesn't block the package
+    guessed = [{"key": "pace", "label": "Balanced", "said": False}]
+    assert packages.apply_settings(_reading(facts=guessed), settings)["pace"] == "relaxed"
 
 
 @pytest.mark.parametrize(
@@ -119,7 +170,7 @@ def test_plan_text_fits_the_planner_and_carries_the_settings(seeded):
         ({"seasonal_open": "2027-06-01", "seasonal_close": "2027-05-01"}, "seasonal_close"),
         ({"planner_settings": {"price": 5000}}, "planner_settings"),
         ({"planner_settings": {"stay_style": "palace"}}, "planner_settings.stay_style"),
-        ({"planner_request": "x" * 400}, "planner_request"),
+        ({"planner_request": "x" * (packages.MAX_REQUEST + 1)}, "planner_request"),
     ],
 )
 def test_bad_package_data_is_refused(change, field):
@@ -138,7 +189,7 @@ def api(seeded):
     return Api(searches=object())
 
 
-def test_api_lists_with_filters(api, monkeypatch):
+def test_api_lists_with_filters(api, char_dham_on, monkeypatch):
     monkeypatch.setattr(packages, "_today", lambda: DEC)
     status, body = api.handle("GET", "/api/packages", {"type": "pilgrimage", "tags": "langar"})
     assert status == 200 and _slugs(body["packages"]) == {"amritsar-golden-temple"}
@@ -156,24 +207,37 @@ def test_api_refuses_bad_filters(api):
 
 def test_api_gets_one_package_or_404(api):
     status, body = api.handle("GET", "/api/packages/shirdi-sai-baba", {})
-    assert status == 200 and body["destinationSlug"] == "shirdi" and body["planText"]
+    assert status == 200 and body["destinationSlug"] == "shirdi" and body["plannerRequest"]
     assert api.handle("GET", "/api/packages/nowhere", {})[0] == 404
 
 
-def test_every_package_opens_the_planner_with_its_text(api, monkeypatch):
-    """What /plan sends after "Plan this trip": the package's planText, through the existing
+def test_every_package_opens_the_planner_by_slug(api, monkeypatch):
+    """What /plan sends after "Plan this trip": {text, package_slug}, through the existing
     /api/plan route to the existing planner start (mocked: no model or LetsFG call)."""
     from traveldesk.plan import service
     from traveldesk.web import booking
 
     started = []
     monkeypatch.setattr(booking, "require_traveller", lambda user: None)
-    monkeypatch.setattr(service, "start", lambda user, text: started.append(text) or {"tripId": "T1"})
-    for item in SEED:
-        _, p = api.handle("GET", f"/api/packages/{item['slug']}", {})
-        status, body = api.handle("POST", "/api/plan", {"user": "U1", "text": p["planText"]})
+    monkeypatch.setattr(service, "start", lambda user, text, package=None: started.append((text, package))
+                        or {"tripId": "T1"})  # fmt: skip
+    active = [i for i in SEED if i.get("is_active", True)]
+    for item in active:
+        status, body = api.handle(
+            "POST", "/api/plan", {"user": "U1", "text": "", "package_slug": item["slug"]}
+        )
         assert (status, body) == (202, {"tripId": "T1"})
-    assert started == [packages.get(i["slug"])["planText"] for i in SEED]
+    assert [p["slug"] for _, p in started] == [i["slug"] for i in active]
+    assert all(p["request"] == i["planner_request"] for (_, p), i in zip(started, active, strict=True))
+    started.clear()
+    api.handle(
+        "POST", "/api/plan", {"user": "U1", "text": "From Pune in March", "package_slug": "shirdi-sai-baba"}
+    )
+    assert started[0][0] == "From Pune in March"
+    status, body = api.handle(
+        "POST", "/api/plan", {"user": "U1", "text": "", "package_slug": "char-dham-yatra"}
+    )
+    assert status == 404  # inactive
 
 
 def test_seed_script_loads_and_lists(ops_session, capsys):
@@ -189,6 +253,6 @@ def test_seed_script_loads_and_lists(ops_session, capsys):
     assert mod.main([]) == 0
     assert capsys.readouterr().out.count("Updated ") == 5
     assert mod.main(["--list"]) == 0
-    assert "char-dham-yatra" in capsys.readouterr().out
+    assert "char-dham-yatra" in capsys.readouterr().out.split("(inactive)")[0]
     assert mod.main(["--delete", "shirdi-sai-baba"]) == 0
     assert mod.main(["--delete", "shirdi-sai-baba"]) == 1

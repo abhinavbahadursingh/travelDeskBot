@@ -27,3 +27,7 @@ htmlcov/
 .DS_Store
 .idea/
 .vscode/
+
+# Claude Code local settings and /brag video output
+.claude/
+brag-output-*/
