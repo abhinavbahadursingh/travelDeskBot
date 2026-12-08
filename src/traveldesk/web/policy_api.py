@@ -8,7 +8,9 @@
   GET  /api/policy/versions/<id>           admin       → that version, read-only
   GET  /api/policy/report?from=YYYY-MM&to=YYYY-MM  admin → out-of-policy and can't-check bookings by person and month
 
-Admins are checked here, on the server: travellers.json "admin": true or TRAVEL_ADMIN_SLACK_IDS.
+Admins are checked here, on the server: a signed-in admin-panel account (X-Admin-Session, the
+/admin console), or a signed-in traveller with travellers.json "admin": true or in
+TRAVEL_ADMIN_SLACK_IDS.
 Saving never changes a version: it adds the next one, which goes live.
 """
 
@@ -19,7 +21,7 @@ from collections.abc import Callable
 
 from traveldesk.policy import rules as R
 from traveldesk.policy import service
-from traveldesk.web import trips_api
+from traveldesk.web import admin_auth, trips_api
 from traveldesk.web.errors import BookingError
 
 Response = tuple[int, dict | list]
@@ -31,7 +33,19 @@ def handles(path: str) -> bool:
     return path == "/api/policy" or path.startswith("/api/policy/")
 
 
+def _panel_admin(headers) -> str | None:
+    """The admin-panel account signed in on this request, if any."""
+    if not admin_auth._token(headers):
+        return None
+    try:
+        return admin_auth.require(headers)
+    except BookingError:
+        return None
+
+
 def _admin(body: dict, headers) -> str:
+    if panel := _panel_admin(headers):
+        return panel
     user = trips_api._user(body, headers)  # signed in (401 otherwise)
     if not service.is_admin(user):
         raise BookingError(403, "Only travel admins can see or change the travel policy.", code="not_admin")
@@ -39,8 +53,15 @@ def _admin(body: dict, headers) -> str:
 
 
 def me(_m, body, headers) -> Response:
-    user = trips_api._user(body, headers)
     snap = service.live()
+    if panel := _panel_admin(headers):
+        return 200, {
+            "admin": True,
+            "grade": R.DEFAULT_GRADE,
+            "policy": {"mode": snap["mode"], "version": snap["version"]} if snap else None,
+            "panel": panel,
+        }
+    user = trips_api._user(body, headers)
     return 200, {
         "admin": service.is_admin(user),
         "grade": service.grade_of(user),

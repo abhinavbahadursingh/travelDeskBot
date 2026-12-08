@@ -507,6 +507,9 @@ def test_hotel_stars_cancellation_and_chains():
 def policy_db(tmp_path, monkeypatch):
     url = f"sqlite:///{tmp_path / 'ops.db'}"
     command.upgrade(alembic_cfg(url), "head")
+    # Put the ops database back afterwards: a policy saved here must not stay live for later tests.
+    monkeypatch.setattr(ops_db, "_engine", ops_db._engine)
+    monkeypatch.setattr(ops_db, "_Session", ops_db._Session)
     ops_db.configure(url)
     people = dict(config.TRAVELLERS)
     people[ADMIN] = {"given_name": "Ada", "family_name": "Admin", "email": "a@example.com", "admin": True}
@@ -516,6 +519,7 @@ def policy_db(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "inr_rate", lambda c: 1.0 if str(c).upper() == "INR" else None)
     service.invalidate()
     yield
+    ops_db.engine().dispose()
     service.invalidate()
 
 
@@ -1251,3 +1255,22 @@ def test_admin_saves_versions_and_reads_the_report(policy_db):
 def test_decisions_table_keeps_what_was_decided(policy_db):
     with ops_db.session_scope() as s:
         assert s.query(PolicyDecision).count() == 0
+
+
+def test_the_admin_panel_sign_in_can_edit_the_policy(policy_db):
+    a = server.Api(slack_client=MagicMock())
+    status, body = a.handle("POST", "/api/admin/login", {"username": "admin", "password": "admin"})
+    assert status == 200
+    panel = {"X-Admin-Session": body["session"]}
+    status, me = a.handle("GET", "/api/policy/me", {}, panel)
+    assert status == 200 and me["admin"] is True and me["panel"] == "admin"
+    status, got = a.handle("GET", "/api/policy", {}, panel)
+    assert status == 200 and got["live"] is None
+    payload = {k: got["defaults"][k] for k in ("name", "mode", "settings", "rules")} | {"note": "From /admin"}
+    status, v1 = a.handle("PUT", "/api/policy", payload, panel)
+    assert status == 201 and v1["version"] == 1 and v1["created_by"] == "admin"
+    assert a.handle("GET", "/api/policy/report", {}, panel)[0] == 200
+    # A bad or ended panel session is no admin: it falls back to the traveller sign-in.
+    assert a.handle("GET", "/api/policy", {"user": USER}, {"X-Admin-Session": "nope"})[0] == 403
+    a.handle("POST", "/api/admin/logout", {}, panel)
+    assert a.handle("GET", "/api/policy", {}, panel)[0] == 401

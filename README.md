@@ -108,9 +108,10 @@ python -m traveldesk.ops.scheduler           # watchdog, digest, group polling
 
 In Slack: `/traveldesk help`, then `/traveldesk Delhi to Mumbai next Tuesday morning`.
 
-**Admin panel.** The web service has an admin login for managing travellers
+**Admin console** (`/admin`). The web service has an admin login for managing travellers
 (contact details in `travellers.json`, passport/DOB etc. in the encrypted
-store — write-only, never returned). On first use it creates **admin / admin**;
+store — write-only, never returned), each traveller's travel policy grade and travel-admin
+flag, the travel policy itself (`/admin/policy`) and its report (`/admin/report`). On first use it creates **admin / admin**;
 change it straight away:
 
 ```bash
@@ -331,9 +332,13 @@ items, rooms in the hotel popup and Slack confirmation cards get a badge: **In p
   after it when that one is out of policy. In Slack, only an in-policy flight is auto-booked; if
   none is in policy the bot posts the top three with their reasons and books only after a choice
   (with a reason in `require_reason` mode).
-- **Admins** (`"admin": true` in `travellers.json`, or `TRAVEL_ADMIN_SLACK_IDS`) edit the policy at
-  `/settings/policy` and see `/settings/policy/report` (CSV export). Saving adds a new version; old
-  versions are never changed and old decisions keep their version. The server checks admin rights.
+- **Admins** create and update the policy in the admin console at `/admin/policy` and see
+  `/admin/report` (CSV export); the old `/settings/policy` links redirect there. Who counts: anyone
+  signed in to the admin console (admin ID + password), or a traveller signed in as themselves with
+  `"admin": true` in `travellers.json` (the "Travel admin" box on the Travellers tab) or listed in
+  `TRAVEL_ADMIN_SLACK_IDS`. A traveller's grade is set on the Travellers tab too ("Policy grade").
+  Saving adds a new version; old versions are never changed and old decisions keep their version.
+  The server checks admin rights.
 
 Setup: back up the database, then run `alembic upgrade head` once (migration 0010 adds
 `ops_policies`, `ops_policy_rules`, `ops_policy_decisions`). Until a policy is saved there are no
@@ -354,17 +359,25 @@ UI running:
       booking; a valid reason books, and the reason shows in the report.
 - [ ] **Warn mode:** the dialog asks only "Book anyway". **Block mode:** the service's refusal
       shows under Confirm and nothing is booked.
-- [ ] **Policy changed under the page:** change the cap on /settings/policy, then Confirm a card
+- [ ] **Policy changed under the page:** change the cap on /admin/policy, then Confirm a card
       whose badge still says In policy: the dialog opens with the service's reasons.
 - [ ] **Planner:** flight, alternatives and stay show badges; an out-of-policy best stay appears
       as "Best overall, outside the policy"; Check out with an out-of-policy item opens the dialog.
 - [ ] **Saved trips and hotel popup:** trip items and each room in "View details" show badges;
       clicking a badge doesn't open the popup or the card behind it.
-- [ ] **/settings/policy (admin):** the Policy tab shows only for admins; non-admins see
-      "Only travel admins…". Typing "12k" in a fare field shows its error; Save lists the count
+- [ ] **/admin console:** signed out, it asks for the admin ID; the Travel policy card shows the
+      live version and mode (or "Not set"); the tabs switch between Travellers, Travel policy and
+      Policy report, and /settings/policy opens /admin/policy. A traveller marked Travel admin but
+      not signed in to the console still opens the two policy tabs.
+- [ ] **Travellers tab:** Edit → "Travel policy": typing "VP level!" as the grade shows its error;
+      setting "senior" and ticking Travel admin shows both pills in the table; a grade with no
+      rules says the default applies; a TRAVEL_ADMIN_SLACK_IDS admin's box is ticked and locked.
+- [ ] **Travel policy tab:** with no policy, Create policy opens the suggested rules and saves
+      version 1; with one, Update policy opens it and the card at the top shows the new version
+      after Save. Non-admins see "Only travel admins…". Typing "12k" in a fare field shows its error; Save lists the count
       and saves nothing; adding a grade, ticking "Own flight rules", adding and removing a city
       and Save create a new version; View on an old version shows it read-only.
-- [ ] **/settings/policy/report:** changing the months reloads it; "Reasons" expands a row;
+- [ ] **Policy report tab:** changing the months reloads it; "Reasons" expands a row;
       Export CSV downloads a file that opens in a spreadsheet, with Out of policy and Can't
       check rows.
 - [ ] **Keyboard:** Tab stays inside the reason dialog; focus returns to Confirm after it closes.

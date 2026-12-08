@@ -2,6 +2,9 @@
 
 Where each field lives:
   * travellers.json   — CONTACT_FIELDS (name, email, mobile). Shown to the admin.
+                       POLICY_FIELDS: "grade" (which travel policy rules apply) and
+                       "admin" (true: a travel admin who can edit the policy when signed in
+                       as a traveller). The panel sends admin as "true"; clear it to remove.
   * secure_store      — SECURE_FIELDS (DOB, gender, passport, address …), encrypted.
     These are write-only from the panel: the API says whether each one is on
     file (and the passport's last 3 characters) but never returns a value,
@@ -43,7 +46,9 @@ SECURE_FIELDS = (
     "address_country",
     "phone_country",
 )
-EDITABLE = CONTACT_FIELDS + SECURE_FIELDS
+POLICY_FIELDS = ("grade", "admin")
+EDITABLE = CONTACT_FIELDS + SECURE_FIELDS + POLICY_FIELDS
+_GRADE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")  # same as traveldesk.policy.rules
 # Contact fields the traveller can also set from Slack (stored encrypted, and
 # they win over travellers.json), so an admin edit must update both copies.
 _SHADOWED = tuple(f for f in CONTACT_FIELDS if f in secure_store.ALLOWED_FIELDS)
@@ -75,6 +80,9 @@ def _row(user: str) -> dict:
         else "Not a Slack member ID (those start with U or W), so the bot can't match this person. "
         "Edit and enter their member ID.",
         **{f: str(profile.get(f) or "") for f in CONTACT_FIELDS},
+        "grade": _grade_of(user),
+        "travel_admin": (config.TRAVELLERS.get(user) or {}).get("admin") is True,
+        "travel_admin_env": user in config.TRAVEL_ADMINS,  # TRAVEL_ADMIN_SLACK_IDS: not editable here
         "on_file": {f: not tp._blank(profile.get(f)) for f in SECURE_FIELDS},
         "passport_hint": tp.mask_passport(profile["passport_number"])
         if not tp._blank(profile.get("passport_number"))
@@ -89,6 +97,22 @@ def _row(user: str) -> dict:
     }
 
 
+def _grade_of(user: str) -> str:
+    """The grade written in travellers.json ("" = the policy's default rules)."""
+    return str((config.TRAVELLERS.get(user) or {}).get("grade") or "").strip().lower()
+
+
+def _policy_grades() -> list[str]:
+    """Grades the live travel policy has rules for (empty when there is no policy yet)."""
+    try:
+        from traveldesk.policy import service as policy_service
+
+        snap = policy_service.live()
+    except Exception:  # noqa: BLE001 — policy tables missing: no grades to offer
+        snap = None
+    return sorted((snap or {}).get("rules", {}).keys())
+
+
 def list_travellers() -> dict:
     users = list(config.refresh_travellers())
     rows = sorted((_row(u) for u in users), key=lambda r: (r["given_name"] + " " + r["family_name"]).lower())
@@ -98,9 +122,14 @@ def list_travellers() -> dict:
         "fields": {
             "contact": list(CONTACT_FIELDS),
             "secure": list(SECURE_FIELDS),
-            "labels": {f: tp.LABELS.get(f, f) for f in EDITABLE},
+            "labels": {
+                **{f: tp.LABELS.get(f, f) for f in CONTACT_FIELDS + SECURE_FIELDS},
+                "grade": "Policy grade",
+                "admin": "Travel admin",
+            },
             "id_types": tp.ID_TYPES,
         },
+        "grades": _policy_grades(),
     }
 
 
@@ -183,8 +212,36 @@ def _validate(typed: dict, merged: dict) -> dict:
     return cleaned
 
 
+def _policy_fields(typed: dict) -> dict:
+    """Pop and check grade / admin from the typed fields. 422 with per-field reasons."""
+    errors, out = {}, {}
+    if "grade" in typed:
+        g = typed.pop("grade").lower()
+        if g == "default":
+            out["grade"] = None  # the default grade is the same as none
+        elif _GRADE.match(g):
+            out["grade"] = g
+        else:
+            errors["grade"] = "Letters, digits, - or _ (at most 40), e.g. senior"
+    if "admin" in typed:
+        v = typed.pop("admin").lower()
+        if v in ("true", "yes", "1"):
+            out["admin"] = True
+        elif v in ("false", "no", "0"):
+            out["admin"] = None
+        else:
+            errors["admin"] = "true or false"
+    if errors:
+        raise BookingError(422, "Check the highlighted fields.", field_errors=errors)
+    return out
+
+
 def _apply(user: str, entry: dict, typed: dict, clear: list) -> dict:
     """Validate and save. Returns the new travellers.json entry."""
+    typed = dict(typed)
+    policy = _policy_fields(typed)
+    policy_clear = [f for f in clear if f in POLICY_FIELDS]
+    clear = [f for f in clear if f not in POLICY_FIELDS]
     secure = _secure(user)
     merged = {**{k: v for k, v in entry.items() if not tp._blank(v)}, **secure}
     for f in clear:
@@ -210,6 +267,13 @@ def _apply(user: str, entry: dict, typed: dict, clear: list) -> dict:
     if "date_of_birth" in cleaned or "date_of_birth" in clear:
         new_entry.pop("born_on", None)
         new_entry.pop("dob", None)
+    for f in policy_clear:
+        new_entry.pop(f, None)
+    for f, v in policy.items():
+        if v is None:
+            new_entry.pop(f, None)
+        else:
+            new_entry[f] = v
 
     if touches_secure and secure_store.is_configured():
         new_secure = {k: v for k, v in secure.items() if k not in clear}

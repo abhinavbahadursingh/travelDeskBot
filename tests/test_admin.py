@@ -235,3 +235,31 @@ def test_change_slack_id(api):
     assert row["phone"] == "+919811111111" and row["on_file"]["date_of_birth"]
     assert "D0BADID01" not in config.TRAVELLERS and secure_store.load("D0BADID01") == {}
     assert secure_store.load("UADM0002")["date_of_birth"] == "1990-01-01"
+
+
+def test_policy_grade_and_travel_admin(api):
+    status, row = api.handle("GET", "/api/admin/travellers/UADM0001", {}, H)
+    assert row["grade"] == "" and row["travel_admin"] is False
+    status, row = api.handle(
+        "PUT", "/api/admin/travellers/UADM0001", {"set": {"grade": "Senior", "admin": "true"}}, H
+    )
+    assert status == 200, row
+    assert row["grade"] == "senior" and row["travel_admin"] is True
+    entry = json.loads(config._travellers_file.read_text())["UADM0001"]
+    assert entry["grade"] == "senior" and entry["admin"] is True and entry["given_name"] == "Asha"
+
+    status, err = api.handle("PUT", "/api/admin/travellers/UADM0001", {"set": {"grade": "VP level!"}}, H)
+    assert status == 422 and "grade" in err["field_errors"]
+    status, err = api.handle("PUT", "/api/admin/travellers/UADM0001", {"set": {"admin": "maybe"}}, H)
+    assert status == 422 and "admin" in err["field_errors"]
+
+    # "default" is the same as no grade; clearing admin removes the flag.
+    status, row = api.handle(
+        "PUT", "/api/admin/travellers/UADM0001", {"set": {"grade": "default"}, "clear": ["admin"]}, H
+    )
+    assert status == 200 and row["grade"] == "" and row["travel_admin"] is False
+    entry = json.loads(config._travellers_file.read_text())["UADM0001"]
+    assert "grade" not in entry and "admin" not in entry
+
+    status, body = api.handle("GET", "/api/admin/travellers", {}, H)
+    assert body["fields"]["labels"]["grade"] == "Policy grade" and isinstance(body["grades"], list)
