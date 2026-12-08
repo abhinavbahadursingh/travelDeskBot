@@ -19,7 +19,7 @@
   POST /api/plan/<id>/lock          → {plan, message}: final; re-checks the fare, plan.cart is set
   POST /api/plan/<id>/unlock        → {plan, message}: changes allowed again, the cart goes away
   POST /api/plan/<id>/cart          {item: "stay", included} → {plan, message}
-  POST /api/plan/<id>/book          {details?} → {booking}: checks out the cart of a locked plan;
+  POST /api/plan/<id>/book          {details?, policy_reason?} → {booking}: checks out the cart of a locked plan;
                                     409 `needs` = passenger form, as /api/book
 
 Calls act as the signed-in traveller (X-User-Session), like /api/book. Anyone
@@ -140,7 +140,10 @@ def action(m, body) -> Response:
     details = (
         {str(k): v for k, v in details.items() if isinstance(v, str)} if isinstance(details, dict) else None
     )
-    return 201, service.book(trip_id, user, details)
+    reason = body.get("policy_reason")
+    return 201, service.book(
+        trip_id, user, details, policy_reason=reason if isinstance(reason, str) else None
+    )
 
 
 def stream(trip_id: str, after: int, follow: bool, write: Callable[[str], None]) -> None:

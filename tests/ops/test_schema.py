@@ -57,6 +57,7 @@ def test_models_match_migration(db_url):
     from alembic.migration import MigrationContext
 
     from traveldesk.ops.models import Base, include_object
+    from traveldesk.policy import models as _policy_models  # noqa: F401
 
     command.upgrade(alembic_cfg(db_url), "head")
     eng = sa.create_engine(db_url)

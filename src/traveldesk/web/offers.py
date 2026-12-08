@@ -318,6 +318,8 @@ def pick_record(route: dict, search_id: str, offer: dict, *, offers_found: int) 
         "message": "Chosen on the travel desk web page",
         "trip": route.get("trip") or {},
         **({"fare_kind": "round_trip"} if ret else {}),
+        # The raw offer, for the travel policy check at Confirm (policy/picks.py).
+        "policy_offer": offer,
     }
 
 

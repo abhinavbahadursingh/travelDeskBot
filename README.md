@@ -300,6 +300,42 @@ editors also change items. Only the owner manages members and links, and only th
 - Not in v1 (TODOs in the code): realtime updates, notifications, group booking and cost split,
   price-watch alerts, accounts for people outside travellers.json.
 
+## Travel policy (In policy / Out of policy)
+
+A company travel policy is checked in plain Python (`traveldesk/policy/`), with no model calls.
+Every flight card on /book, the planner's flight and stay (and their alternatives), saved trip
+items, rooms in the hotel popup and Slack confirmation cards get a badge: **In policy**,
+**Out of policy** (with the reasons) or **Can't check** (data missing: never counted as in).
+
+- **Rules** are per traveller grade (`"grade"` in `travellers.json`, default `"default"`; a grade
+  with no rules of its own uses the default's). Flights: allowed cabins, max fare per one-way
+  (optionally per distance band: domestic short / domestic long / international, short-haul
+  cut-off 1,000 km by default), minimum days ahead, max stops, max journey time, refundable
+  required, preferred airlines (a preference only) and blocked airlines. Hotels: max per night by
+  city tier (tier 1 seeded with the eight metros; unlisted cities are tier 2 and the badge says so),
+  max stars, free cancellation required, preferred chains (a preference only).
+- **Money** is checked in INR with the ops FX rates; no rate means "Can't check: currency".
+  LetsFG flight searches are for one adult, so the offer price is per person: a round-trip fare
+  without per-direction prices is halved and marked "(approx)"; two tickets are checked one by one.
+- **Modes**: `off` (nothing), `warn` (booking goes ahead after a warning), `require_reason`
+  (default: out-of-policy bookings need a reason of at least 10 characters) and `block`
+  (out-of-policy is refused; "Can't check" is allowed with a warning in every mode).
+- **Enforcement** happens on the server just before booking, from its own copy of the offer:
+  /book Confirm (and group bookings), planner checkout (flight and stay) and the Slack Confirm
+  button. Every checked booking writes an `ops_policy_decisions` row (policy version, status,
+  violations, reason, spend over the cap).
+- **Ranking**: the planner picks the best in-policy flight and stay and shows the best overall
+  after it when that one is out of policy. In Slack, only an in-policy flight is auto-booked; if
+  none is in policy the bot posts the top three with their reasons and books only after a choice
+  (with a reason in `require_reason` mode).
+- **Admins** (`"admin": true` in `travellers.json`, or `TRAVEL_ADMIN_SLACK_IDS`) edit the policy at
+  `/settings/policy` and see `/settings/policy/report` (CSV export). Saving adds a new version; old
+  versions are never changed and old decisions keep their version. The server checks admin rights.
+
+Setup: back up the database, then run `alembic upgrade head` once (migration 0010 adds
+`ops_policies`, `ops_policy_rules`, `ops_policy_decisions`). Until a policy is saved there are no
+badges and no checks.
+
 ## Safety switches
 
 - `DRY_RUN=true` — search and pick only; nothing is booked.

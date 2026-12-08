@@ -52,7 +52,8 @@ def flight_request(u: dict) -> tuple[str, dict]:
 # There is no rail or bus data source behind the planner (LetsFG sells flights
 # and hotels only), and v2 rule 1 forbids inventing a train. Flights only until
 # a real source (e.g. an IRCTC partner API) is wired in.
-def flights(u: dict) -> dict:
+def flights(u: dict, prefer=None) -> dict:
+    """`prefer`: reorders the ranked options (policy/rank.py: in-policy first), or None."""
     text, fields = flight_request(u)
     try:
         result = searches.find_offers(text, fields)
@@ -67,7 +68,7 @@ def flights(u: dict) -> dict:
         raise StepError(result.get("message") or "No flights found.")
     offers = result.get("offers") or []
     split = result.get("split")
-    chosen, alternatives = choose_flights(offers, split, u.get("flight_pref") or "best")
+    chosen, alternatives = choose_flights(offers, split, u.get("flight_pref") or "best", prefer)
     if not chosen:
         raise StepError("No flights found for these dates.")
     return {
@@ -87,10 +88,13 @@ def flights(u: dict) -> dict:
     }
 
 
-def choose_flights(offers: list[dict], split: dict | None, pref: str) -> tuple[dict | None, list[dict]]:
+def choose_flights(
+    offers: list[dict], split: dict | None, pref: str, prefer=None
+) -> tuple[dict | None, list[dict]]:
     """The chosen flight and up to 2 alternatives, by the traveller's preference.
     "best" is the /book page's best value; a two-ticket split is chosen when it
-    saves enough (fare_choice) and they want best value or the cheapest."""
+    saves enough (fare_choice) and they want best value or the cheapest.
+    `prefer(order) -> order`: the travel policy's reordering (in-policy first)."""
     priced = sorted(
         (o for o in offers if offer_logic.price(o) is not None),
         key=lambda o: (offer_logic.price(o), str(o.get("id"))),
@@ -104,11 +108,12 @@ def choose_flights(offers: list[dict], split: dict | None, pref: str) -> tuple[d
     else:
         pool = [o for _, o in offer_logic.top_offers(priced, n=5)]
     ranked = list(pool) + [o for o in priced if o not in pool]
-    if split and pref in ("best", "cheapest"):
-        return split, ranked[:2]
-    if not ranked:
+    order = ([split] if split and pref in ("best", "cheapest") else []) + ranked
+    if prefer:
+        order = prefer(order)
+    if not order:
         return (split, []) if split else (None, [])
-    return ranked[0], ranked[1:3]
+    return order[0], [o for o in order[1:] if o is not split][:2]
 
 
 def _leg(view: dict | None) -> dict | None:

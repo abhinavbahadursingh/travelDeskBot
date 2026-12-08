@@ -18,6 +18,9 @@ import logging
 
 from traveldesk import config
 from traveldesk.booking import ticket_policy, traveller_profile
+from traveldesk.policy import guard as policy_guard
+from traveldesk.policy import picks as policy_picks
+from traveldesk.policy import service as policy_service
 from traveldesk.storage import db
 from traveldesk.web import offers as offer_logic
 from traveldesk.web import passenger, slack_out, user_auth
@@ -144,15 +147,45 @@ def send_to_slack(search: Search, offer_id: str, user: str, slack_client=None) -
     return row_id
 
 
+def _policy_check(picked: dict, user: str, reason) -> tuple[dict | None, str]:
+    """The travel policy, checked now from the server's copy of the offer (policy/guard.py).
+    Raises BookingError (409 policy_reason_required / 403 policy_blocked). (evaluation, reason)."""
+    ev = policy_picks.evaluate(picked, user)
+    reason = policy_guard.clean_reason(reason or picked.get("policy_reason"))
+    policy_guard.check(ev, reason, what="This flight")
+    return ev, reason
+
+
+def _policy_record(row_id: int, user: str, picked: dict, ev: dict | None, reason: str) -> None:
+    policy_service.record(
+        ref_type="booking",
+        ref_id=row_id,
+        kind="flight",
+        user=user,
+        evaluation=ev,
+        reason=reason if ev and ev["status"] != "in" else None,
+        summary=policy_picks.summary(picked),
+    )
+
+
 def confirm_and_book(
-    search: Search, offer_id: str, user: str, details: dict | None = None, slack_client=None
+    search: Search,
+    offer_id: str,
+    user: str,
+    details: dict | None = None,
+    slack_client=None,
+    policy_reason: str | None = None,
 ) -> int:
     """Confirm the chosen flight on the page and keep it there: nothing goes to the
     traveller's Slack. The bot books it (marked WEB_ONLY) and the page follows it,
-    payment link and ticket included, with booking_status()."""
+    payment link and ticket included, with booking_status().
+    `policy_reason`: why an out-of-policy flight is needed (require_reason mode)."""
     del slack_client  # kept for callers; a web-only booking posts nothing to Slack
     profile, picked = _chosen(search, offer_id, user)
     _ready_to_book(user, profile, picked, details)
+    ev, reason = _policy_check(picked, user, policy_reason)
+    if reason and ev and ev["status"] == "out":
+        picked["policy_reason"] = reason
     row_id, _key = db.new_request(user, search.text, config.AI_PROVIDER)
     db.update(
         row_id,
@@ -163,11 +196,19 @@ def confirm_and_book(
         **_trip_columns(search),
     )
     db.confirm_from_web(row_id, user, via=db.WEB_ONLY)  # the bot books rows in this state
+    _policy_record(row_id, user, picked, ev, reason)
     log.info("web request #%s for %s confirmed on the web page (web only)", row_id, user)
     return row_id
 
 
-def book_group(search: Search, offer_id: str, admin: str, members: list, slack_client=None) -> list[dict]:
+def book_group(
+    search: Search,
+    offer_id: str,
+    admin: str,
+    members: list,
+    slack_client=None,
+    policy_reason: str | None = None,
+) -> list[dict]:
     """A travel admin books the chosen flight for several travellers from travellers.json.
 
     Each traveller gets their own booking (one passenger each, like the Slack group
@@ -200,10 +241,24 @@ def book_group(search: Search, offer_id: str, admin: str, members: list, slack_c
 
     base = offer_logic.pick_record(search.route, search.search_id, offer, offers_found=search.found)
     admin_name = _name(listed.get(admin, {}), admin)
+    # Travel policy per traveller (their own grade): a blocked traveller is skipped; a reason,
+    # when one is needed, is asked for before anyone is booked.
+    checks: dict[str, tuple[dict | None, str]] = {}
+    blocked: dict[str, str] = {}
+    for member in people:
+        try:
+            checks[member] = _policy_check({**base, "passengers_requested": 1}, member, policy_reason)
+        except BookingError as e:
+            if e.extra.get("code") != policy_guard.BLOCKED:
+                raise
+            blocked[member] = e.message
     out = []
     for member in people:
         name = _name(listed[member], member)
         entry = {"traveller": member, "name": name, "booking_id": None}
+        if member in blocked:
+            out.append({**entry, "state": "skipped", "message": blocked[member]})
+            continue
         profile = traveller_profile.load(member)
         check = traveller_profile.validate(profile, for_booking=False) if profile else None
         if not check or not check.ok:
@@ -217,6 +272,9 @@ def book_group(search: Search, offer_id: str, admin: str, members: list, slack_c
                         "message": f"Already has a request in flight for this (#{dup['id']}, {dup['status']})."})  # fmt: skip
             continue
         picked = {**base, "booked_by": admin, "passengers_requested": 1}
+        ev, reason = checks[member]
+        if reason and ev and ev["status"] == "out":
+            picked["policy_reason"] = reason  # their own Confirm (Slack or page) won't ask again
         try:
             needs = passenger.form(profile, picked)
         except BookingError as e:  # only the admin can fix it (travellers.json / storage)
@@ -233,6 +291,7 @@ def book_group(search: Search, offer_id: str, admin: str, members: list, slack_c
         )
         if needs is None:
             db.confirm_from_web(row_id, member, via=db.WEB_ONLY)
+            _policy_record(row_id, member, picked, ev, reason)
             out.append({**entry, "booking_id": row_id, "state": "booking",
                         "message": "Booking now. The payment link appears here."})  # fmt: skip
         else:
@@ -366,7 +425,9 @@ def _note(row: dict, text: str, slack_client=None) -> None:
         log.warning("could not post Slack note for #%s: %s", row["id"], type(e).__name__)
 
 
-def confirm_on_web(row_id: int, user: str, details: dict | None = None, slack_client=None) -> dict:
+def confirm_on_web(
+    row_id: int, user: str, details: dict | None = None, slack_client=None, policy_reason: str | None = None
+) -> dict:
     """Confirm on the page a request that was first sent to Slack. The bot posts
     the "confirmed" note when it starts booking; saved details are noted here."""
     row = db.get(row_id)
@@ -383,11 +444,16 @@ def confirm_on_web(row_id: int, user: str, details: dict | None = None, slack_cl
             f"This fare was quoted over {config.CONFIRM_CARD_MINUTES:g} minutes ago and may have changed. "
             "Press Confirm on the Slack card to re-check the price, or search again.",
         )
-    saved = _ready_to_book(user, require_traveller(user), json.loads(row["details"] or "{}"), details)
+    picked = json.loads(row["details"] or "{}")
+    saved = _ready_to_book(user, require_traveller(user), picked, details)
+    ev, reason = _policy_check(picked, user, policy_reason)
+    if reason and ev and ev["status"] == "out" and reason != picked.get("policy_reason"):
+        db.update(row_id, details={**picked, "policy_reason": reason})
     # A web-only booking re-priced at book time comes back here ("Continue?"): it stays web only.
     via = db.WEB_ONLY if row.get("confirmed_via") == db.WEB_ONLY else "web"
     if not db.confirm_from_web(row_id, user, via=via):
         raise BookingError(409, "It changed meanwhile. Refresh and try again.")
+    _policy_record(row_id, user, picked, ev, reason)
     if saved and via != db.WEB_ONLY:  # web only: nothing goes to the traveller's Slack
         _note(row, ":lock: Passenger details saved securely on the travel desk website.", slack_client)
     log.info("web request #%s confirmed on the web page by %s", row_id, user)

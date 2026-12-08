@@ -1028,6 +1028,8 @@ def _pick_record(chosen: dict, choice: dict, search_id: str, currency: str, orig
         "last_flight_date": flight_scope.last_flight_date(chosen) or dep,
         "offer_link": chosen.get("booking_url"),
         "message": choice.get("message", ""),
+        # The raw offer, for the travel policy check at Confirm (policy/picks.py).
+        "policy_offer": chosen,
     }
 
 
@@ -1188,7 +1190,20 @@ def _pick_from(request, ex, search, wrong, split, base, booking_id, on_offers, p
     if on_offers:
         # Show the offers before the AI pick (Slack posts a top 5); never let that stop the pick.
         try:
-            on_offers(offers, {"origin": origin, "destination": dest, "depart_date": dep, "return_from": ret})
+            on_offers(
+                offers,
+                {
+                    "origin": origin,
+                    "destination": dest,
+                    "depart_date": dep,
+                    "return_from": ret,
+                    # For the travel policy's in-policy pick (policy/slack_pick.py).
+                    "search_id": search["search_id"],
+                    "currency": search.get("currency") or config.CURRENCY,
+                    "passengers": ex.get("passengers"),
+                    "trip": ex.get("trip") or {},
+                },
+            )
         except Exception as e:  # noqa: BLE001
             log.warning("on_offers callback failed: %s", type(e).__name__)
     split_job = pool.submit(_split_picks, request, split, ex, booking_id, pool) if split else None

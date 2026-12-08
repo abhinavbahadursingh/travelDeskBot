@@ -43,6 +43,9 @@ Saved & shared trips: /api/trips…, and the open share-link preview /api/join/<
 Hotel details popup: GET /api/hotels/<hotelId>/details?plan=|trip=|token=, with the same
 permission as the page the hotel is shown in. See web/hotels_api.py.
 
+Travel policy (admins, checked on the server): /api/policy…, see web/policy_api.py. Badges
+(`policy` on each flight / hotel) come with the searches, plans, trips and hotel details.
+
 Activity (admin): GET /api/admin/activity?after=&before=&kind=&level=&service=&process=&q=&limit=
   → {events (newest first), latest, last_hour (per service), processes}. See traveldesk/activity.py.
 
@@ -88,6 +91,7 @@ from traveldesk.web import (
     packages_api,
     places_api,
     plan_api,
+    policy_api,
     trips_api,
     user_auth,
     user_id_files,
@@ -152,6 +156,8 @@ class Api:
             return hotels_api.handle(method, path, body, headers, client)
         if places_api.handles(path):
             return places_api.handle(method, path, body, client)
+        if policy_api.handles(path):
+            return policy_api.handle(method, path, body, headers)
         if digilocker.handles(path):
             return digilocker.handle(method, path, body, headers)
         for m, pattern, fn in self.routes:
@@ -261,7 +267,9 @@ class Api:
             return 404, {"error": "Search not found or expired. Search again."}
         user, offer = str(body.get("user") or ""), str(body.get("offer") or "")
         return 201, {
-            "booking_id": booking.confirm_and_book(job, offer, user, _details(body), self.slack_client)
+            "booking_id": booking.confirm_and_book(
+                job, offer, user, _details(body), self.slack_client, policy_reason=_reason(body)
+            )
         }
 
     def book_group(self, _m, body) -> Response:
@@ -272,7 +280,12 @@ class Api:
         if not isinstance(members, list):
             return 400, {"error": "`travellers` must be a list of traveller IDs."}
         out = booking.book_group(
-            job, str(body.get("offer") or ""), str(body.get("user") or ""), members, self.slack_client
+            job,
+            str(body.get("offer") or ""),
+            str(body.get("user") or ""),
+            members,
+            self.slack_client,
+            policy_reason=_reason(body),
         )
         return 201, {"bookings": out}
 
@@ -284,7 +297,11 @@ class Api:
 
     def confirm_request(self, m, body) -> Response:
         return 200, booking.confirm_on_web(
-            int(m.group(1)), str(body.get("user") or ""), _details(body), self.slack_client
+            int(m.group(1)),
+            str(body.get("user") or ""),
+            _details(body),
+            self.slack_client,
+            policy_reason=_reason(body),
         )
 
     def return_leg(self, m, body) -> Response:
@@ -317,6 +334,12 @@ class Api:
 
 
 _OPEN_BOOK_PATHS = {"/api/book/travellers", "/api/book/login"}
+
+
+def _reason(body: dict) -> str | None:
+    """Why an out-of-policy booking is needed (travel policy, require_reason mode)."""
+    r = body.get("policy_reason")
+    return r if isinstance(r, str) else None
 
 
 def _as_signed_in(body: dict, headers) -> dict:

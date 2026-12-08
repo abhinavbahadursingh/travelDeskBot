@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from traveldesk import config, timing
 from traveldesk.agents import claude_agent as agent
 from traveldesk.booking import fare_choice, ticket_policy, trip
+from traveldesk.policy import badges as policy_badges
 from traveldesk.web import offers as offer_logic
 
 log = logging.getLogger("traveldesk.web.searches")
@@ -244,7 +245,10 @@ class Search:
                 # It saves enough to be preferred (fare_choice): first.
                 two = offer_logic.split_card(self.split)
                 picks, every = [two, *picks][:3], [two, *every]
+            # Travel policy: each card's badge, worked out now from the raw offer (policy/badges.py).
+            policy_badges.search_cards([*picks, *every], self.offers, self.split, self.user)
             out |= {"found": self.found + (2 if self.split else 0), "picks": picks, "all": every}
+        out["policy"] = policy_badges.summary()
         return out
 
 

@@ -40,6 +40,7 @@ from traveldesk.ops.models import (
     TripVote,
 )
 from traveldesk.ops.units import utcnow
+from traveldesk.policy import badges as policy_badges
 from traveldesk.trips import events, snapshot
 from traveldesk.trips.access import GRANTABLE, Action, allowed, can
 from traveldesk.web.errors import BookingError
@@ -419,12 +420,22 @@ def _view(s, trip: SavedTrip, user: str, role: TripRole) -> dict:
         "book_url": _book_url(trip) if can(role, Action.BOOK) else None,
         "created_at": _iso(trip.created_at),
         "updated_at": _iso(trip.updated_at),
-        "items": [_item_view(i, tallies[i.id], comment_counts.get(i.id, 0)) for i in items],
+        "items": [_item_view(i, tallies[i.id], comment_counts.get(i.id, 0), trip) for i in items],
         "members": _members_view(s, trip, user, role),
     }
 
 
-def _item_view(i: TripItem, votes: dict, comments: int) -> dict:
+def _policy(i: TripItem, trip: SavedTrip | None) -> dict | None:
+    """The travel policy badge, for the trip's owner (only the owner books)."""
+    if trip is None or i.type not in (TripItemType.FLIGHT, TripItemType.HOTEL):
+        return None
+    nights = (trip.end_date - trip.start_date).days if trip.start_date and trip.end_date else None
+    return policy_badges.trip_item(
+        i.type.value, i.payload, trip.owner_id, nights=nights, city=trip.destination
+    )
+
+
+def _item_view(i: TripItem, votes: dict, comments: int, trip: SavedTrip | None = None) -> dict:
     return {
         "id": i.id,
         "type": i.type.value,
@@ -432,6 +443,7 @@ def _item_view(i: TripItem, votes: dict, comments: int) -> dict:
         "status": i.status.value,
         "payload": _public(i.payload),
         "hotel_id": _hotel_id(i),
+        "policy": _policy(i, trip if trip is not None else i.trip),
         "added_by": display_name(i.added_by),
         "created_at": _iso(i.created_at),
         "votes": votes,

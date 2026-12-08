@@ -73,3 +73,14 @@ def _fixed_trip_today(monkeypatch):
 
     monkeypatch.setattr(trip, "today", lambda: TEST_TODAY)
     monkeypatch.setattr(fare_choice, "_allowance_low_until", 0.0)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_travel_policy():
+    """The live travel policy is cached for 30 s: every test starts without one cached."""
+    from traveldesk.policy import service
+
+    service.invalidate()
+    service._FX_FAILED.clear()
+    yield
+    service.invalidate()

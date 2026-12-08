@@ -23,6 +23,7 @@ the plan, with the whole-trip cost table (plan.costs) and a heads-up list.
 
 from __future__ import annotations
 
+import functools
 import logging
 import threading
 import time
@@ -34,6 +35,10 @@ from traveldesk.booking import traveller_profile, trip
 from traveldesk.clients import letsfg_rest
 from traveldesk.plan import checks, costs, events, itinerary, steps, store
 from traveldesk.plan import understand as und
+from traveldesk.policy import badges as policy_badges
+from traveldesk.policy import guard as policy_guard
+from traveldesk.policy import rank as policy_rank
+from traveldesk.policy import service as policy_service
 from traveldesk.storage import db
 from traveldesk.web import booking as web_booking
 from traveldesk.web import offers as offer_logic
@@ -188,6 +193,7 @@ def _run_safely(trip_id: str, run: int, mode: str, text: str, on_done=None) -> N
 def _run(trip_id: str, run: int, mode: str, text: str) -> None:
     t = store.get(trip_id)
     state = t["state"]
+    state["owner"] = t["user_id"]  # whose travel policy grade applies (policy/rank.py, badges.py)
     before = state.get("understanding")
     seen_days = (state.get("itinerary") or {}).get("days") or []
     emit = lambda kind, data=None: store.add_event(trip_id, run, kind, data)  # noqa: E731
@@ -317,7 +323,18 @@ def _run_steps(u: dict, todo: set[str], emit, state: dict, errors: list[dict]) -
     Events go out as each finishes; the stay is chosen once the flight price is
     known (it gets what the budget leaves). Steps not in `todo` keep their result."""
     out: dict = {}
-    futures = {_POOL.submit(getattr(steps, name), u): name for name in STEPS if name in todo}
+    user = state.get("owner")
+    # Travel policy: the best in-policy flight is chosen (None: no policy, the order is left alone).
+    prefer = policy_rank.flight_preference(user) if "flights" in todo else None
+
+    def step(name: str):
+        return (
+            functools.partial(steps.flights, prefer=prefer)
+            if name == "flights" and prefer
+            else getattr(steps, name)
+        )
+
+    futures = {_POOL.submit(step(name), u): name for name in STEPS if name in todo}
     deadline = time.monotonic() + config.PLAN_STEP_TIMEOUT
     stays_found = None
     pending = set(futures)
@@ -363,7 +380,7 @@ def _run_steps(u: dict, todo: set[str], emit, state: dict, errors: list[dict]) -
     flights_state = out.get("flights", state.get("flights"))
     if stays_found is not None or ("stays" not in todo and "flights" in todo and state.get("stay")):
         out["stay"] = _pick_stay(
-            u, stays_found or (state.get("stay") or {}).get("found"), flights_state, errors
+            u, stays_found or (state.get("stay") or {}).get("found"), flights_state, errors, user
         )
         if "stays" in todo or out["stay"] != state.get("stay"):
             emit("stays", {"stay": (out["stay"] or {}).get("public")})
@@ -383,7 +400,9 @@ def _clear(out: dict, step: str) -> None:
 _STEP_NAME = {"flights": "flights", "stays": "hotels", "destination": "weather and places"}
 
 
-def _pick_stay(u: dict, found: dict | None, flights_state: dict | None, errors: list[dict]) -> dict | None:
+def _pick_stay(
+    u: dict, found: dict | None, flights_state: dict | None, errors: list[dict], user: str | None = None
+) -> dict | None:
     if not found:
         return None
     flight_price = _flight_price(flights_state)
@@ -395,11 +414,22 @@ def _pick_stay(u: dict, found: dict | None, flights_state: dict | None, errors: 
         left = left / (1 + costs.BUFFER_SHARE) - (flight_price or 0)
         if (u.get("budget_covers") or "all") == "all":
             left -= costs.other_costs(u)
-    rate = steps.choose_stay(found["rates"], u.get("stay_style") or "any", left)
+    style = u.get("stay_style") or "any"
+    best = steps.choose_stay(found["rates"], style, left)
+    rate, alt = best, None
+    status = policy_rank.stay_status(user, steps._nights(u), u.get("destination_city"))
+    if status and best is not None and status(best) != "in":
+        # Travel policy: the best in-policy hotel; the overall best is shown after it.
+        inside = steps.choose_stay([r for r in found["rates"] if status(r) == "in"], style, left)
+        if inside is not None:
+            rate, alt = inside, best
     if not rate:
         errors.append({"step": "stays", "message": "No hotel fits what's left of the budget after flights."})
         return {"found": found, "public": None, "rate": None}
-    return {"found": found, "public": steps.stay_view(rate, u, found["searched_at"]), "rate": rate}
+    out = {"found": found, "public": steps.stay_view(rate, u, found["searched_at"]), "rate": rate}
+    if alt is not None:
+        out["policy_alt"] = {"rate": alt, "view": steps.stay_view(alt, u, found["searched_at"])}
+    return out
 
 
 def _flight_price(flights_state: dict | None) -> float | None:
@@ -480,7 +510,15 @@ def _plan(trip_id: str, status: str, state: dict, *, question: dict | None = Non
         plan["headsUp"] += [ln for ln in checks.heads_up(plan["checks"]) if ln not in plan["headsUp"]]
     if question:
         plan["question"] = {"text": question["text"], "options": question["options"]}
-    return plan
+    return policy_badges.plan(plan, state, _owner(trip_id, state), _known_offers(state))
+
+
+def _owner(trip_id: str, state: dict) -> str | None:
+    """The traveller whose policy grade applies: the plan's owner."""
+    if state.get("owner"):
+        return state["owner"]
+    t = store.get(trip_id)
+    return t["user_id"] if t else None
 
 
 _COST_FACTS = ("origin", "dates", "pax", "budget", "trip_type", "budget_covers")
@@ -511,6 +549,8 @@ def view(trip_id: str, user: str | None = None) -> dict:
     TODO(security): restrict to the owner once accounts go beyond travellers.json (web/plan_api.py)."""
     t = get(trip_id)
     plan = t["plan"] or _plan(trip_id, t["status"], t["state"])
+    # Badges against the live policy (a stored plan may date from an older version).
+    plan = policy_badges.plan(plan, t["state"], t["user_id"], _known_offers(t["state"]))
     plan = {**plan, "status": t["status"], "owner": t["user_id"] == user}
     if user and t["user_id"] == user:
         plan["booking"] = _booking_view(t)
@@ -814,7 +854,7 @@ def keep_fare(trip_id: str, user: str) -> dict:
 # --- booking --------------------------------------------------------------------------
 
 
-def book(trip_id: str, user: str, details: dict | None = None) -> dict:
+def book(trip_id: str, user: str, details: dict | None = None, policy_reason: str | None = None) -> dict:
     """Book the chosen flight the way the /book page does (the bot books it after
     the usual checks and approvals; a missing passenger detail answers 409
     `needs`). LetsFG sells a flight and a stay for the same traveller at least 24
@@ -847,8 +887,33 @@ def book(trip_id: str, user: str, details: dict | None = None) -> dict:
         found=priv.get("found") or 0,
         split=priv.get("split"),
     )
-    row_id = web_booking.confirm_and_book(search, priv["chosen_id"], user, details)
+    # Travel policy, checked now on the server: the stay here, the flight in confirm_and_book.
+    # One reason covers both; nothing is booked unless both may go ahead.
     stay = state.get("stay") or {}
+    u = state.get("understanding") or {}
+    stay_ev = None
+    if stay.get("rate") and with_stay:
+        stay_ev = policy_service.rate(
+            stay["rate"], user, nights=steps._nights(u), city=u.get("destination_city")
+        )
+        policy_guard.check(stay_ev, policy_reason, what="The stay")
+    row_id = web_booking.confirm_and_book(
+        search,
+        priv["chosen_id"],
+        user,
+        details,
+        **({"policy_reason": policy_reason} if policy_reason else {}),
+    )
+    if stay_ev:
+        policy_service.record(
+            ref_type="plan_stay",
+            ref_id=trip_id,
+            kind="hotel",
+            user=user,
+            evaluation=stay_ev,
+            reason=policy_guard.clean_reason(policy_reason) if stay_ev["status"] != "in" else None,
+            summary=f"{(stay.get('public') or {}).get('name') or 'Stay'} · {u.get('destination_city') or ''}",
+        )
     state["flight_booking"] = row_id
     if stay.get("rate") and with_stay:
         state["stay_booking"] = {
@@ -962,6 +1027,15 @@ def _book_stay(t: dict) -> dict:
         }
     if config.DRY_RUN:
         return {"status": "dry_run", "message": "DRY_RUN is on: the stay would be booked now."}
+    # Travel policy again, just before the booking call: a block since checkout stops it here.
+    ev = policy_service.rate(rate, t["user_id"], nights=steps._nights(u), city=u.get("destination_city"))
+    if ev and ev["status"] == "out" and ev.get("mode") == "block":
+        return {
+            "status": "needs_you",
+            "message": "The stay is out of the travel policy now: "
+            + "; ".join(policy_guard.messages(ev))
+            + ". Change the stay in the plan.",
+        }
     p = traveller_profile.load(t["user_id"]) or {}
     o, h = rate["offer"], rate["hotel"]
     title = {"m": "Mr", "f": "Ms"}.get(str(p.get("gender") or "").lower()[:1], "Mr")

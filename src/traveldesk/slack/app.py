@@ -50,6 +50,7 @@ from traveldesk.ops import group as _ops_group  # noqa: E402
 from traveldesk.ops import gst_report as _ops_gst  # noqa: E402
 from traveldesk.ops import slack_actions as _ops_slack_actions  # noqa: E402
 from traveldesk.slack import plan as _trip_planner  # noqa: E402
+from traveldesk.slack import policy as _policy  # noqa: E402
 from traveldesk.slack import round_trip as rt  # noqa: E402
 from traveldesk.slack import share as _trip_share  # noqa: E402
 
@@ -246,9 +247,12 @@ def run_search(
 def _run_search(client, channel, thread_ts, user, text, traveller, row_id, trip_overrides=None) -> str:
     """Search + pick, then post the outcome. Returns the outcome for the timing row."""
 
+    seen: dict = {}  # the offers the agent picked from, for the travel policy's in-policy pick
+
     def show_offers(offers, route):
+        seen["offers"], seen["route"] = offers, route
         if not _stopped(row_id):
-            _post_top_offers(client, channel, thread_ts, offers, route)
+            _post_top_offers(client, channel, thread_ts, offers, route, user=user)
 
     try:
         agent = agent_factory.get_agent()
@@ -299,6 +303,29 @@ def _run_search(client, channel, thread_ts, user, text, traveller, row_id, trip_
         timing.mark("response_sent")
         return status or "failed"
 
+    # Travel policy: only the best in-policy option is put up for (auto-)booking; with none,
+    # the top options and their violations, and the traveller chooses (policy/slack_pick.py).
+    from traveldesk.policy import slack_pick
+
+    choice = slack_pick.choose(picked, seen.get("offers") or [], seen.get("route") or {}, user)
+    if choice["action"] == "ask":
+        options = choice["options"]
+        db.update(row_id, status="policy_choice", details={**picked, "policy_options": options})
+        lines = slack_pick.option_lines(options, _money)
+        mode = ((options[0].get("policy") or {}).get("mode")) if options else None
+        try:
+            client.chat_postMessage(
+                channel=channel,
+                thread_ts=thread_ts,
+                text="No flight found is inside the travel policy. Choose one to book.",
+                blocks=_policy.options_blocks(row_id, lines, mode),
+            )
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not post policy options for row %s: %s", row_id, type(e).__name__)
+        timing.mark("response_sent")
+        return "policy_choice"
+    picked = choice["picked"]
+
     price = picked.get("price")
     currency = picked.get("currency") or config.CURRENCY
 
@@ -319,8 +346,10 @@ def _run_search(client, channel, thread_ts, user, text, traveller, row_id, trip_
 _TOP_OFFERS = 5
 
 
-def _post_top_offers(client, channel, thread_ts, offers, route) -> None:
+def _post_top_offers(client, channel, thread_ts, offers, route, user=None) -> None:
     """In the request's thread, as soon as LetsFG answers: the top offers, before Claude picks."""
+    from traveldesk.policy import service as policy_service
+
     top = offer_logic.top_offers(offers, _TOP_OFFERS)
     if not top:
         return
@@ -328,9 +357,14 @@ def _post_top_offers(client, channel, thread_ts, offers, route) -> None:
     for tag, offer in top:
         c = offer_logic.card(offer, tag)
         arr = c["arr"] + (f" (+{c['arr_day_offset']})" if c["arr_day_offset"] else "")
+        badge = (
+            _policy.badge_text(policy_service.flight(offer, user, pax=policy_service.FARE_PAX))
+            if user
+            else None
+        )
         lines.append(
             f"• *{c['tag']}* · {c['airline']} · {c['dep']} → {arr} · {c['duration']}"
-            f" · {_money(c['price'], c['currency'])}"
+            f" · {_money(c['price'], c['currency'])}" + (f"\n      _{badge}_" if badge else "")
         )
     found = len(offers)
     note = "\n_Outbound times; prices are for the round trip._" if route.get("return_from") else ""
@@ -437,7 +471,17 @@ def _auto_book_seconds(employee, picked) -> int:
     profile = traveller_profile.load(employee) or {}
     if not _validate_for_trip(profile, picked).ok:
         return 0
+    if not _policy_allows_auto(picked, employee):
+        return 0
     return seconds
+
+
+def _policy_allows_auto(picked, employee) -> bool:
+    """Only an in-policy flight books itself (or any, with no travel policy)."""
+    from traveldesk.policy import picks as policy_picks
+
+    ev = policy_picks.evaluate(picked, employee)
+    return ev is None or ev["status"] == "in"
 
 
 def _auto_book(client, row_id, due: str) -> None:
@@ -452,9 +496,18 @@ def _auto_book(client, row_id, due: str) -> None:
     if not _validate_for_trip(traveller, picked).ok:  # profile changed since the card
         db.update(row_id, auto_book_at=None)
         return
+    if not _policy_allows_auto(picked, employee):  # the policy changed since the card
+        db.update(row_id, auto_book_at=None)
+        _lock_card(
+            client, row, "Not booked automatically: out of the travel policy now. Press Confirm.", buttons=[]
+        )
+        return
     if not db.claim_decision(row_id, employee, "confirmed"):
         return
     db.update(row_id, auto_book_at=None)
+    from traveldesk.policy import picks as policy_picks
+
+    _policy.record(row_id, employee, picked, policy_picks.evaluate(picked, employee))
     _lock_card(client, row, f"Booked automatically after {config.AUTO_BOOK_SECONDS}s")
     log.info("row %s: auto-booking after %ss", row_id, config.AUTO_BOOK_SECONDS)
     run_booking(client, row_id, employee, picked, traveller)
@@ -606,6 +659,9 @@ def _confirm_blocks(row_id, employee, request_text, picked, traveller, auto_seco
     blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": "  ·  ".join(footer)}]})
     if picked.get("notice"):
         blocks.insert(1, {"type": "section", "text": {"type": "mrkdwn", "text": picked["notice"]}})
+    policy_line = _policy.card_line(picked, employee)  # worked out now, against the live policy
+    if policy_line:
+        blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": policy_line}]})
     warning = _passport_warning(picked, employee)
     if warning:
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": warning}]})
@@ -894,6 +950,15 @@ def _handle_decision(body, client, action, decision):
             _update_card_as_done(client, body, text=f"Already `{latest.get('status')}`")
         return
 
+    # Travel policy, checked now on the server: blocked → refused; a reason needed → the
+    # reason modal (its submit continues the confirm). Before the passenger form, whose
+    # submit books straight away.
+    policy_ev = None
+    if decision == "confirmed":
+        ok, policy_ev = _policy.check_row(client, row, actor, body.get("trigger_id"), _dm)
+        if not ok:
+            return
+
     # Collect missing passenger details first; the decision is only claimed
     # once they are complete, so the card stays usable until then.
     if decision == "confirmed" and _request_passenger_details(client, row, body.get("trigger_id")):
@@ -916,11 +981,99 @@ def _handle_decision(body, client, action, decision):
         return
 
     # Confirmed — start the booking on a background thread.
+    _policy.record(row_id, actor, picked, policy_ev)
     threading.Thread(
         target=run_booking,
         args=(client, row_id, employee, picked, traveller),
         daemon=True,
     ).start()
+
+
+@app.view(_policy.REASON_CALLBACK)
+def on_policy_reason(ack, body, client, view):
+    """The reason for an out-of-policy flight: saved on the row, then the Confirm goes on."""
+    actor = body["user"]["id"]
+    try:
+        row_id = int(json.loads(view.get("private_metadata") or "{}")["row"])
+    except (KeyError, ValueError, TypeError, json.JSONDecodeError):
+        ack()
+        return
+    row = db.get(row_id)
+    if not row or row["slack_user"] != actor:
+        ack()
+        return
+    from traveldesk.policy import guard as policy_guard
+
+    reason = _policy.submitted_reason(view)
+    if len(reason) < policy_guard.MIN_REASON:
+        ack(response_action="errors", errors={"reason": f"At least {policy_guard.MIN_REASON} characters."})
+        return
+    ack()
+    picked = {**json.loads(row["details"] or "{}"), "policy_reason": reason}
+    db.update(row_id, details=picked)
+    _confirm_row(client, row_id, actor, body.get("trigger_id"))
+
+
+def _confirm_row(client, row_id, actor, trigger_id=None) -> None:
+    """Confirm without a card click (after the policy reason): the same steps as Confirm."""
+    row = db.get(row_id) or {}
+    if row.get("status") != "awaiting_confirm":
+        _dm(client, actor, f"This booking is already `{row.get('status')}`.")
+        return
+    if _card_is_stale(row):
+        if not _reprice_stale_card(client, row, actor):
+            _dm(client, actor, f"This booking is already `{(db.get(row_id) or {}).get('status')}`.")
+        return
+    ok, policy_ev = _policy.check_row(client, row, actor, None, _dm)
+    if not ok:
+        return
+    if _request_passenger_details(client, row, trigger_id):
+        return
+    if not db.claim_decision(row_id, actor, "confirmed"):
+        _dm(client, actor, f"This booking is already `{(db.get(row_id) or {}).get('status')}`.")
+        return
+    _lock_card(client, row, f"Confirmed by <@{actor}>")
+    picked = json.loads(row["details"] or "{}")
+    _policy.record(row_id, actor, picked, policy_ev)
+    threading.Thread(
+        target=run_booking,
+        args=(client, row_id, actor, picked, traveller_profile.load(actor) or {}),
+        daemon=True,
+    ).start()
+
+
+@app.action(re.compile(rf"^{_policy.CHOOSE_ACTION}_\d+$"))
+def on_policy_choose(ack, body, client, action):
+    """Nothing was in policy: the traveller chose one of the options. Its card follows
+    (never auto-booked); Confirm then checks the policy again."""
+    ack()
+    row = _own_row(body, client, action)
+    if not row:
+        return
+    try:
+        idx = int(json.loads(action.get("value") or "{}")["option"])
+    except (KeyError, ValueError, TypeError, json.JSONDecodeError):
+        return
+    details = _row_details(row)
+    options = details.get("policy_options") or []
+    if row["status"] != "policy_choice" or not 0 <= idx < len(options):
+        _update_card_as_done(client, body, text=f"Already `{row['status']}`")
+        return
+    picked = {k: v for k, v in options[idx].items() if k != "notice"}
+    db.update(
+        row["id"],
+        status="awaiting_confirm",
+        price=picked.get("price"),
+        currency=picked.get("currency") or config.CURRENCY,
+        details=picked,
+        **_trip_columns(picked),
+    )
+    _update_card_as_done(client, body, text=f"Chosen: option {idx + 1}")
+    employee = row["slack_user"]
+    dm = client.conversations_open(users=employee)["channel"]["id"]
+    _post_confirmation_card(
+        client, row["id"], employee, row["request"], picked, dm, traveller_profile.load(employee) or {}
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1191,10 +1344,17 @@ def _handle_passenger_details(ack, body, client, view):
             latest = db.get(row_id) or {}
             _dm(client, actor, f"This booking is already `{latest.get('status')}`.")
         return
+    policy_ev = None
+    if row["status"] == "awaiting_confirm":
+        # Travel policy again, now (a reason given before the form is on the row).
+        ok, policy_ev = _policy.check_row(client, row, actor, None, _dm)
+        if not ok:
+            return
     if row["status"] != "awaiting_confirm" or not db.claim_decision(row_id, actor, "confirmed"):
         latest = db.get(row_id) or {}
         _dm(client, actor, f"This booking is already `{latest.get('status')}`.")
         return
+    _policy.record(row_id, actor, picked, policy_ev)
     if row.get("manager_channel") and row.get("manager_message_ts"):
         try:
             client.chat_update(

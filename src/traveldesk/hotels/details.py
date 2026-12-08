@@ -33,6 +33,7 @@ from traveldesk.ops import db as ops_db
 from traveldesk.ops.models import SavedTrip, TripItem, TripItemType
 from traveldesk.plan import steps
 from traveldesk.plan import store as plan_store
+from traveldesk.policy import badges as policy_badges
 from traveldesk.trips import service as trips_service
 from traveldesk.trips.access import Action
 from traveldesk.web.errors import BookingError
@@ -131,7 +132,9 @@ def for_plan(plan_id: str, hotel_id: str) -> dict:
             check_out=u.get("end_date"),
         )
 
-    return _cached(("plan", plan_id, searched_at, hid), build)
+    out = _cached(("plan", plan_id, searched_at, hid), build)
+    # Travel policy per room, for the plan's owner, against the live policy (never cached).
+    return policy_badges.hotel_rooms(out, rate, t.get("user_id"), city=u.get("destination_city"))
 
 
 def _hotel_items(s, trip_id: str) -> list[TripItem]:
@@ -160,7 +163,10 @@ def _from_items(trip: SavedTrip, items: list[TripItem], hotel_id: str, source: s
             check_out=trip.end_date.isoformat() if trip.end_date else None,
         )
 
-    return _cached((source, trip.id, item.id, payload.get("priced_at"), hotel_id), build)
+    out = _cached((source, trip.id, item.id, payload.get("priced_at"), hotel_id), build)
+    if source == "share":  # the open preview shows no company policy
+        return out
+    return policy_badges.hotel_rooms(out, rate, trip.owner_id, city=trip.destination)
 
 
 def for_trip(trip_id: str, user: str, hotel_id: str) -> dict:
@@ -173,7 +179,7 @@ def for_share(token: str, hotel_id: str) -> dict:
     with ops_db.session_scope() as s:
         link = trips_service._usable_link(s, token)
         trip = s.get(SavedTrip, link.trip_id)
-        return _from_items(trip, _hotel_items(s, trip.id), hotel_id, "trip")
+        return _from_items(trip, _hotel_items(s, trip.id), hotel_id, "share")
 
 
 # --- the normalized shape ------------------------------------------------------------------
