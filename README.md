@@ -314,6 +314,9 @@ items, rooms in the hotel popup and Slack confirmation cards get a badge: **In p
   required, preferred airlines (a preference only) and blocked airlines. Hotels: max per night by
   city tier (tier 1 seeded with the eight metros; unlisted cities are tier 2 and the badge says so),
   max stars, free cancellation required, preferred chains (a preference only).
+- **Hotel rooms**: the per-night cap is per room. The planner asks LetsFG for the rooms the
+  traveller asked for ("2 rooms"; else one room for everyone) and keeps that count; without it
+  the check uses 1 room and says "(assumed 1 room)".
 - **Money** is checked in INR with the ops FX rates; no rate means "Can't check: currency".
   LetsFG flight searches are for one adult, so the offer price is per person: a round-trip fare
   without per-direction prices is halved and marked "(approx)"; two tickets are checked one by one.
@@ -335,6 +338,36 @@ items, rooms in the hotel popup and Slack confirmation cards get a badge: **In p
 Setup: back up the database, then run `alembic upgrade head` once (migration 0010 adds
 `ops_policies`, `ops_policy_rules`, `ops_policy_decisions`). Until a policy is saved there are no
 badges and no checks.
+
+### Travel policy: manual UI checklist
+
+The vitest tests render the pages as HTML, so clicks and typing are checked by hand. With a
+policy saved (mode `require_reason`, a fare cap below today's fares) and the web service and
+UI running:
+
+- [ ] **/book badges:** each flight card shows In policy / Out of policy / Can't check; clicking a
+      red badge opens its reasons and clicking again closes them, without selecting the card.
+- [ ] **In policy only:** ticking it hides red and grey cards (also in "See all flights"); with
+      nothing in policy it says so; unticking brings them back. No toggle when the policy is off.
+- [ ] **Reason dialog (/book):** Confirm on an out-of-policy flight opens it; a reason under 10
+      characters shows the error and keeps the button disabled; Esc and Back close it without
+      booking; a valid reason books, and the reason shows in the report.
+- [ ] **Warn mode:** the dialog asks only "Book anyway". **Block mode:** the service's refusal
+      shows under Confirm and nothing is booked.
+- [ ] **Policy changed under the page:** change the cap on /settings/policy, then Confirm a card
+      whose badge still says In policy: the dialog opens with the service's reasons.
+- [ ] **Planner:** flight, alternatives and stay show badges; an out-of-policy best stay appears
+      as "Best overall, outside the policy"; Check out with an out-of-policy item opens the dialog.
+- [ ] **Saved trips and hotel popup:** trip items and each room in "View details" show badges;
+      clicking a badge doesn't open the popup or the card behind it.
+- [ ] **/settings/policy (admin):** the Policy tab shows only for admins; non-admins see
+      "Only travel admins…". Typing "12k" in a fare field shows its error; Save lists the count
+      and saves nothing; adding a grade, ticking "Own flight rules", adding and removing a city
+      and Save create a new version; View on an old version shows it read-only.
+- [ ] **/settings/policy/report:** changing the months reloads it; "Reasons" expands a row;
+      Export CSV downloads a file that opens in a spreadsheet, with Out of policy and Can't
+      check rows.
+- [ ] **Keyboard:** Tab stays inside the reason dialog; focus returns to Confirm after it closes.
 
 ## Safety switches
 
