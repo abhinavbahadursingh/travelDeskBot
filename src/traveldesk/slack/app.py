@@ -51,6 +51,7 @@ from traveldesk.ops import gst_report as _ops_gst  # noqa: E402
 from traveldesk.ops import slack_actions as _ops_slack_actions  # noqa: E402
 from traveldesk.slack import plan as _trip_planner  # noqa: E402
 from traveldesk.slack import round_trip as rt  # noqa: E402
+from traveldesk.slack import share as _trip_share  # noqa: E402
 
 _ops_slack_actions.register(app)
 
@@ -59,6 +60,7 @@ HELP = (
     "`/traveldesk Delhi to Mumbai Tuesday morning`\n"
     "`/traveldesk BLR to DEL 28 Nov after 6pm`\n"
     "`/traveldesk plan 3 days in Goa from Mumbai for two, under 40k` plans the whole trip\n"
+    "`/traveldesk share goa` gives you a link to a saved trip for your companions (only you see it)\n"
     "Or just message me here, e.g. `Delhi to Mumbai Tuesday morning`.\n"
     "I search real fares, pick one by the company rule, and ask you to confirm before booking."
 )
@@ -71,11 +73,19 @@ _HELP_WORDS = {"", "help", "hi", "hello", "hey", "?"}
 
 
 @app.command("/traveldesk")
-def traveldesk(ack, command, client):
+def traveldesk(ack, command, client, respond=None):
     received = time.time()
     ack()  # Slack needs an answer within 3 seconds; the real work runs in a thread
     user = command["user_id"]
     text = (command.get("text") or "").strip()
+    first, _, rest = text.partition(" ")
+    if first.lower() == "share":  # only the requester sees the link (ephemeral), in this channel
+        msg = _trip_share.reply(user, rest.strip())
+        if respond:
+            respond(text=msg, response_type="ephemeral")
+        else:
+            client.chat_postEphemeral(channel=command.get("channel_id"), user=user, text=msg)
+        return
     dm = client.conversations_open(users=user)["channel"]["id"]
     start_request(client, user, text, dm, received=received)
 
@@ -140,6 +150,11 @@ def start_request(client, user, text, dm, received: float | None = None, trip_ov
             log.exception("gst summary failed")
             reply = "Couldn't build the GST summary right now — check the bot's log."
         client.chat_postMessage(channel=dm, text=reply)
+        return
+
+    # `share <trip>` in a DM: the link, shown only to the requester.
+    if first.lower() == "share":
+        client.chat_postEphemeral(channel=dm, user=user, text=_trip_share.reply(user, rest.strip()))
         return
 
     # `plan <trip>`: the trip planner (flights + stay + days), same trips as the /plan page.

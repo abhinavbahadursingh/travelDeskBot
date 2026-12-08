@@ -507,7 +507,8 @@ def _heads_up(u: dict, cost: dict | None) -> list[str]:
 
 def view(trip_id: str, user: str | None = None) -> dict:
     """The stored plan with the booking's current progress. Any signed-in traveller
-    may open a shared link (read only); booking details only for the owner."""
+    may open a shared link (read only); booking details only for the owner.
+    TODO(security): restrict to the owner once accounts go beyond travellers.json (web/plan_api.py)."""
     t = get(trip_id)
     plan = t["plan"] or _plan(trip_id, t["status"], t["state"])
     plan = {**plan, "status": t["status"], "owner": t["user_id"] == user}

@@ -24,6 +24,10 @@
 
 Calls act as the signed-in traveller (X-User-Session), like /api/book. Anyone
 signed in may read a plan (shared links); only its owner may change or book it.
+TODO(security): GET /api/plan/<id> lets any signed-in traveller read any plan whose id they
+have. That is acceptable only while every account is a trusted travellers.json person; lock it
+down to the owner (+ saved-trip members, traveldesk/trips) before any other kind of account
+can sign in. Sharing with companions goes through saved trips (/api/trips, share links).
 """
 
 from __future__ import annotations

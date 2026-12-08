@@ -37,6 +37,7 @@ and can be sent pay links.
 | `src/traveldesk/ops/` | Ledger, watchdog, digest, group booking, GST, invoices, scheduler (see below) |
 | `src/traveldesk/config.py` | Reads `.env` and `travellers.json` from the project root |
 | `migrations/` | Alembic migrations for the `ops_*` tables |
+| `src/traveldesk/trips/` | Saved & shared trips: snapshot, permissions, share links (`web/trips_api.py`) |
 | `deploy/launchd/` | `launchd` plist templates for the bot and the ops scheduler (install with `scripts/install-launchd.sh`) |
 | `tests/` | pytest, no network |
 | `travellers.example.json` | Slack user → traveller profile |
@@ -270,6 +271,34 @@ usual flow takes over: questions → plan (priced live) → lock → cart → ch
   them each year to the dates the temple committees announce.
 - Temple times live in `plan/sights.py`. Rows with `verified=False` are candidates for a
   person to check; the planner shows "Check timings" for them and ignores their closed days.
+
+## Saved & shared trips (`/trips`, `/t/<token>`)
+
+"Save trip" on the planner or on Book a trip's picked flight stores a **snapshot**
+(`ops_trips` + items; migration 0009, `traveldesk/trips/`). It doesn't follow later edits to the plan,
+and the trip page says "Saved from plan on <date>". The owner shares it with a link
+(`POST /api/trips/<id>/share`: role viewer or editor, default 7 days, at most 30, unlimited uses
+unless `max_uses`). The link opens a read-only preview at `/t/<token>` with no sign-in. "Sign in to
+join" makes the signed-in traveller a member with the link's role. Members vote and comment;
+editors also change items. Only the owner manages members and links, and only the owner books:
+"Book" opens the planner trip, or /book, it came from.
+
+- Permissions: `trips/access.py`, checked on the server for every call. Non-members get 403;
+  expired, revoked or used-up links get 410 with `code`.
+- `/api/join` is rate-limited per client (X-Forwarded-For from the UI's local proxy) and per token,
+  in memory.
+- Members are shown by name only. Contacts typed into an invite are visible to the owner only.
+- **Share with companions** next to Save trip (planner, Book a trip) saves the plan if needed and
+  opens the share dialog straight away. A plan changed since its last save is saved again.
+- Slack: `/traveldesk share <trip>` (id or part of the title; empty = latest) replies **only to
+  you** (ephemeral) with a summary and a 7-day viewer link to copy.
+- Voice/text on the planner: "share this trip with Asha" / "…with asha@example.com" saves the
+  plan if needed and makes a link with them invited (`lib/planCommands.ts` `shareTarget` in the UI).
+- Set `DASHBOARD_URL` so share links are absolute; without it they are `/t/<token>` and the page
+  adds its own address.
+- Run `alembic upgrade head` once (adds the six `ops_trip*` / `ops_share_links` tables).
+- Not in v1 (TODOs in the code): realtime updates, notifications, group booking and cost split,
+  price-watch alerts, accounts for people outside travellers.json.
 
 ## Safety switches
 

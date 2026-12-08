@@ -388,3 +388,138 @@ class Package(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+# --- Saved & shared trips (traveldesk.trips) ---------------------------------------------
+#
+# A saved trip is a snapshot: of a planner trip (the legacy `trips` table, plan/store.py) or of
+# a /book search's offer. It does not follow later edits to the plan. Members are Slack member
+# ids, as everywhere else (web/user_auth.py); an invite can wait with only `invite_contact`.
+
+
+class TripStatus(enum.StrEnum):
+    DRAFT = "draft"
+    PLANNING = "planning"
+    BOOKED = "booked"
+
+
+class TripRole(enum.StrEnum):
+    OWNER = "owner"
+    EDITOR = "editor"
+    VIEWER = "viewer"
+
+
+class MemberStatus(enum.StrEnum):
+    INVITED = "invited"
+    JOINED = "joined"
+
+
+class TripItemType(enum.StrEnum):
+    FLIGHT = "flight"
+    HOTEL = "hotel"
+    ACTIVITY = "activity"
+    NOTE = "note"
+
+
+class TripItemStatus(enum.StrEnum):
+    SUGGESTED = "suggested"
+    APPROVED = "approved"
+    BOOKED = "booked"
+
+
+class SavedTrip(Base):
+    __tablename__ = "ops_trips"
+
+    id: Mapped[str] = mapped_column(String(24), primary_key=True)  # random, never a counter
+    owner_id: Mapped[str] = mapped_column(String(32), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    destination: Mapped[str] = mapped_column(String(120), default="")
+    start_date: Mapped[date | None] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[TripStatus] = mapped_column(_enum(TripStatus, "trip_status"), default=TripStatus.DRAFT)
+    source: Mapped[str] = mapped_column(String(16), default="manual")  # plan | book | manual
+    source_ref: Mapped[str | None] = mapped_column(String(64))  # planner trip id or /book search id
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+    members: Mapped[list[TripMember]] = relationship(back_populates="trip", cascade="all, delete-orphan")
+    items: Mapped[list[TripItem]] = relationship(
+        back_populates="trip", cascade="all, delete-orphan", order_by="TripItem.id"
+    )
+
+
+class TripMember(Base):
+    __tablename__ = "ops_trip_members"
+    __table_args__ = (UniqueConstraint("trip_id", "user_id", name="uq_ops_trip_members_trip_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    trip_id: Mapped[str] = mapped_column(ForeignKey("ops_trips.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str | None] = mapped_column(String(32), index=True)  # NULL until they join
+    invite_contact: Mapped[str | None] = mapped_column(String(320))  # shown to the owner only
+    role: Mapped[TripRole] = mapped_column(_enum(TripRole, "trip_role"))
+    status: Mapped[MemberStatus] = mapped_column(_enum(MemberStatus, "trip_member_status"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    joined_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+    trip: Mapped[SavedTrip] = relationship(back_populates="members")
+
+
+class TripItem(Base):
+    __tablename__ = "ops_trip_items"
+    __table_args__ = (CheckConstraint("day IS NULL OR (day >= 1 AND day <= 366)", name="day_range"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    trip_id: Mapped[str] = mapped_column(ForeignKey("ops_trips.id", ondelete="CASCADE"), index=True)
+    type: Mapped[TripItemType] = mapped_column(_enum(TripItemType, "trip_item_type"))
+    day: Mapped[int | None] = mapped_column(Integer)  # 1 = the first day; NULL = not tied to a day
+    # What the page shows ({title, sub, time, price, currency, priced_at, …}). Keys starting with "_"
+    # are private (e.g. "_offer": the LetsFG offer snapshot) and never leave the server.
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    status: Mapped[TripItemStatus] = mapped_column(
+        _enum(TripItemStatus, "trip_item_status"), default=TripItemStatus.SUGGESTED
+    )
+    added_by: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+    trip: Mapped[SavedTrip] = relationship(back_populates="items")
+
+
+class TripVote(Base):
+    __tablename__ = "ops_trip_votes"
+    __table_args__ = (
+        UniqueConstraint("item_id", "user_id", name="uq_ops_trip_votes_item_user"),
+        CheckConstraint("vote IN (-1, 1)", name="vote_value"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("ops_trip_items.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(String(32))
+    vote: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class TripComment(Base):
+    __tablename__ = "ops_trip_comments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    trip_id: Mapped[str] = mapped_column(ForeignKey("ops_trips.id", ondelete="CASCADE"), index=True)
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("ops_trip_items.id", ondelete="CASCADE"))
+    user_id: Mapped[str] = mapped_column(String(32))
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class ShareLink(Base):
+    __tablename__ = "ops_share_links"
+    __table_args__ = (CheckConstraint("max_uses IS NULL OR max_uses >= 1", name="max_uses_positive"),)
+
+    token: Mapped[str] = mapped_column(String(64), primary_key=True)  # secrets.token_urlsafe, ≥22 chars
+    trip_id: Mapped[str] = mapped_column(ForeignKey("ops_trips.id", ondelete="CASCADE"), index=True)
+    role: Mapped[TripRole] = mapped_column(_enum(TripRole, "share_link_role"))  # editor | viewer
+    created_by: Mapped[str] = mapped_column(String(32))
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    max_uses: Mapped[int | None] = mapped_column(Integer)  # NULL = unlimited
+    uses: Mapped[int] = mapped_column(Integer, default=0)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

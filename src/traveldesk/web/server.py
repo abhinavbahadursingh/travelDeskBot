@@ -37,6 +37,9 @@ Trip planner (Plan a trip): /api/plan…, see web/plan_api.py.
 Packages (open, read-only): GET /api/packages?type=&tags=&destination=&month=,
 GET /api/packages/<slug>. See web/packages_api.py.
 
+Saved & shared trips: /api/trips…, and the open share-link preview /api/join/<token>
+(rate-limited). See web/trips_api.py.
+
 Activity (admin): GET /api/admin/activity?after=&before=&kind=&level=&service=&process=&q=&limit=
   → {events (newest first), latest, last_hour (per service), processes}. See traveldesk/activity.py.
 
@@ -80,6 +83,7 @@ from traveldesk.web import (
     digilocker,
     packages_api,
     plan_api,
+    trips_api,
     user_auth,
     user_id_files,
     user_ids,
@@ -127,7 +131,8 @@ class Api:
             *packages_api.routes(),
         ]
 
-    def handle(self, method: str, path: str, body: dict, headers=None) -> Response:
+    def handle(self, method: str, path: str, body: dict, headers=None, client: str = "") -> Response:
+        """`client`: the caller's address, for rate limits (web/trips_api.py /api/join)."""
         if method == "POST" and path == "/api/admin/logout":
             return 200, admin_auth.logout(headers)
         if method == "POST" and path == "/api/book/logout":
@@ -136,6 +141,8 @@ class Api:
             return self._draft(method, body, headers)
         if path == "/api/ids" or path.startswith("/api/ids/"):
             return self._ids(method, path, body, headers)
+        if trips_api.handles(path):
+            return trips_api.handle(self.searches, method, path, body, headers, client)
         if digilocker.handles(path):
             return digilocker.handle(method, path, body, headers)
         for m, pattern, fn in self.routes:
@@ -415,7 +422,7 @@ def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
             body: dict = {}
             if method == "GET":  # ?user=… on GET routes
                 body = {k: v[0] for k, v in parse_qs(query).items()}
-            if method in ("POST", "PUT"):
+            if method in ("POST", "PUT", "PATCH"):
                 length = int(self.headers.get("Content-Length") or 0)
                 limit = _MAX_BODY
                 if method == "POST" and user_id_files.UPLOAD.match(path):
@@ -434,12 +441,20 @@ def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
                     return self._send(400, {"error": "Expected a JSON object"})
             extra: dict = {}
             try:
-                status, payload, *rest = api.handle(method, path, body, self.headers)
+                status, payload, *rest = api.handle(method, path, body, self.headers, self._client())
                 extra = rest[0] if rest else {}
             except Exception:  # noqa: BLE001 — never leak a traceback to the page
                 log.exception("web API %s %s failed", method, path)  # path only: the query can hold a code
                 status, payload = 500, {"error": "Something went wrong. Check the web service log."}
             self._send(status, payload, extra)
+
+        def _client(self) -> str:
+            """The caller's IP. Behind the UI's local proxy (loopback) it is X-Forwarded-For's first hop."""
+            peer = self.client_address[0] if self.client_address else ""
+            if peer in ("127.0.0.1", "::1"):
+                fwd = str(self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+                return fwd[:64] or peer
+            return peer
 
         def _timed(self, method: str) -> None:
             """Request timing: method, path (query left out: it can hold a user id), status, ms."""
@@ -480,6 +495,9 @@ def make_handler(api: Api) -> type[BaseHTTPRequestHandler]:
 
         def do_DELETE(self):  # noqa: N802
             self._timed("DELETE")
+
+        def do_PATCH(self):  # noqa: N802
+            self._timed("PATCH")
 
         def log_message(self, fmt, *args):
             if args and isinstance(args[0], str) and "/api/digilocker/" in args[0]:
