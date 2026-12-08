@@ -125,7 +125,8 @@ def flight_offers(origin_city: str, dest_city: str, depart: str, ret: str | None
     for o in r["offers"]:
         offer = {
             "id": o["offer_id"],
-            "price_total": round(o["price"] * pax * (2 if ret else 1), 2),
+            # One adult's fare, as the planner's LetsFG search (adults=1) returns it.
+            "price_total": round(o["price"] * (2 if ret else 1), 2),
             "currency": o["currency"],
             "owner_airline": o["airline"],
             "outbound": _leg(o, a, b, depart, block, back=False),

@@ -5,6 +5,10 @@ from ESTIMATES: one table by city type and plan level, each row with the
 source it was worked out from, so any number on the page can be traced back.
 
     table(u, flight, stay, airport_pt) → {lines, total, perPerson, compared, budget, overBy, fixes, …}
+
+A flight's `price` is one traveller's fare: the planner's LetsFG search is for one adult
+(LetsFG prices per person), so the Flights line is that fare × travellers. The hotel's
+`price` is the whole stay, for every room.
 """
 
 from __future__ import annotations
@@ -184,8 +188,11 @@ def table(
     row = e["row"]
     lines = []
     if flight and flight.get("price") is not None:
+        note = flight.get("name") or ""
+        if pax > 1:
+            note = f"{flight['price']:,.0f} per traveller × {pax}" + (" · " + note if note else "")
         lines.append(
-            _line("Flights", flight["price"], pax, "LetsFG live fare", False, flight.get("name") or "")
+            _line("Flights", flight_cost(flight["price"], pax), pax, "LetsFG live fare", False, note)
         )
     if stay and stay.get("price") is not None:
         lines.append(_line("Stay", stay["price"], pax, "LetsFG live rate", False, stay.get("name") or ""))
@@ -219,6 +226,11 @@ def table(
     }
 
 
+def flight_cost(fare: float, pax: int) -> float:
+    """The party's flights: one traveller's fare × travellers."""
+    return fare * max(1, pax)
+
+
 def other_costs(u: dict, airport_pt=None, hotel_pt=None) -> float:
     """Everything but flights and the hotel, with the buffer: what a budget must
     leave free when it covers the whole trip (used to pick the hotel)."""
@@ -235,7 +247,10 @@ def fixes(u: dict, flight, stay, alternatives: list[dict], rates: list[dict], e:
         if cheaper:
             a = min(cheaper, key=lambda x: x["price"])
             out.append(
-                {"text": f"Take {a['name']} ({a['sub']})", "saves": round(flight["price"] - a["price"])}
+                {
+                    "text": f"Take {a['name']} ({a['sub']})",
+                    "saves": round(flight_cost(flight["price"] - a["price"], u.get("pax") or 1)),
+                }
             )
     if stay and stay.get("price") is not None:
         ok = [

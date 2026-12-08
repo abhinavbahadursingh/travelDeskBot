@@ -30,7 +30,7 @@ def test_saved_flights_replay_on_the_requested_days():
     seg = first["outbound"]["segments"][0]
     assert (seg["origin"], seg["destination"]) == ("DEL", "BOM")
     assert seg["departure"] == f"{START}T06:05:00" and seg["arrival"] == f"{START}T08:25:00"  # saved times
-    assert first["price_total"] == 10428 * 2 * 2  # saved one-way fare × 2 travellers × 2 legs
+    assert first["price_total"] == 10428 * 2  # saved one-way fare × 2 legs, for one adult (as searched)
     back = first["inbound"]["segments"][0]
     assert (back["origin"], back["destination"], back["departure"][:10]) == ("BOM", "DEL", END)
     assert fx.flight_offers("Delhi", "Chennai", START, END, 1) == []  # nothing saved: no invented route
@@ -133,6 +133,25 @@ def test_cost_table_adds_up_and_labels_estimates():
     )
     assert t["perPerson"] == round(t["total"] / 2)
     assert "road km airport ↔ hotel" in by["Local transport"]["note"]  # from the hotel's real position
+
+
+def test_flights_cost_the_fare_per_traveller_times_travellers():
+    """LetsFG prices per person and the planner searches for one adult: a party of 3 pays
+    the fare 3 times, and the per-person column shows the fare itself (not ÷ 3 again)."""
+    u, flight, stay, alts, rates = _mumbai(pax=3)
+    fare = flight["price"]
+    t = costs.table(u, flight, stay, None, alts, rates)
+    by = {ln["item"]: ln for ln in t["lines"]}
+    assert by["Flights"]["total"] == round(fare * 3)
+    assert by["Flights"]["perPerson"] == round(fare)
+    assert by["Flights"]["note"].startswith(f"{fare:,.0f} per traveller × 3")
+    solo = costs.table(_mumbai(pax=1)[0], flight, stay, None, alts, rates)
+    assert {ln["item"]: ln for ln in solo["lines"]}["Flights"]["total"] == round(fare)
+    # a cheaper flight saves its difference for every traveller
+    cheaper = dict(alts[0], price=fare - 1000)
+    over = costs.table(u | {"budget": 1000}, flight, stay, None, [cheaper], rates)
+    fix = next(f for f in over["fixes"] if f["text"].startswith("Take "))
+    assert fix["saves"] == 3000
 
 
 def test_over_budget_gives_the_cheapest_fixes_from_the_saved_search():
