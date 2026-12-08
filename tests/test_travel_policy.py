@@ -370,7 +370,7 @@ TIERS = {"max_per_night_inr": {"tier1": 7000, "tier2": 5000, "tier3": 3500}}
 
 def test_hotel_price_per_night_by_city_tier():
     ev = E.evaluate_stay(
-        {"price": 24600, "currency": "INR"}, {"name": "Taj"}, hctx(**TIERS), nights=3, city="Mumbai"
+        {"price": 24600, "currency": "INR"}, {"name": "Taj"}, hctx(**TIERS), nights=3, rooms=1, city="Mumbai"
     )
     assert ev["status"] == "out" and msgs(ev) == ["₹8,200/night > ₹7,000 cap (tier 1 city)"]
     assert ev["excess_inr"] == 3600
@@ -382,8 +382,85 @@ def test_hotel_price_per_night_by_city_tier():
     )
 
 
+def test_room_count_divides_the_price_and_an_unknown_one_is_assumed_and_said():
+    two = E.evaluate_stay({"price": 36000}, {}, hctx(**TIERS), nights=2, rooms=2, city="Mumbai")
+    assert msgs(two) == ["₹9,000/night > ₹7,000 cap (tier 1 city)"]
+    assert two["excess_inr"] == 8000  # ₹2,000 over × 2 nights × 2 rooms
+    assert (
+        E.evaluate_stay({"price": 26000}, {}, hctx(**TIERS), nights=2, rooms=2, city="Mumbai")["status"]
+        == "in"
+    )
+    unknown = E.evaluate_stay({"price": 18000}, {}, hctx(**TIERS), nights=2, rooms=None, city="Mumbai")
+    assert msgs(unknown) == ["₹9,000/night > ₹7,000 cap (tier 1 city) (assumed 1 room)"]
+    assert (
+        E.evaluate_stay({"price": 18000}, {}, hctx(**TIERS), nights=2, rooms=0, city="Mumbai")["status"]
+        == "out"
+    )
+
+
+def test_rooms_are_split_like_letsfg_takes_them():
+    from traveldesk.clients import letsfg_rest
+
+    assert letsfg_rest.room_split(4, None) == [4]  # LetsFG's default: one room for everyone
+    assert letsfg_rest.room_split(4, 2) == [2, 2]
+    assert letsfg_rest.room_split(5, 2) == [3, 2]
+    assert letsfg_rest.room_split(1, 3) == [1]  # never a room without an adult
+    assert letsfg_rest.room_split(9, 9) == [2, 2, 2, 2, 1]  # LetsFG takes up to five
+
+
+def test_the_hotel_search_asks_for_the_rooms(monkeypatch):
+    import httpx
+
+    from tests.test_trip_planner import mock_http
+    from traveldesk.clients import letsfg_rest
+
+    sent = []
+
+    def handler(req):
+        sent.append(json.loads(req.content or b"{}"))
+        return httpx.Response(200, json={"hotels": [], "currency": "INR"})
+
+    mock_http(monkeypatch, letsfg_rest, "_http_singleton", handler)
+    letsfg_rest.search_hotels({"city_id": 5}, "2026-12-10", "2026-12-12", adults=3, rooms=2)
+    letsfg_rest.search_hotels({"city_id": 5}, "2026-12-10", "2026-12-12", adults=3)
+    assert sent[0]["rooms"] == [{"adults": 2}, {"adults": 1}] and "adults" not in sent[0]
+    assert sent[1]["adults"] == 3 and "rooms" not in sent[1]
+
+
+def test_planner_stays_keep_the_rooms_searched_on_each_rate(monkeypatch):
+    from traveldesk.clients import letsfg_rest
+    from traveldesk.plan import steps
+    from traveldesk.plan.understand import _checked
+
+    asked = {}
+    monkeypatch.setattr(letsfg_rest, "hotel_city", lambda name: {"city_id": 5})
+
+    def search(city, ci, co, *, adults, rooms=None, near=None, **kw):
+        asked.update(adults=adults, rooms=rooms)
+        hotel = {"hotel_code": 7, "name": "Casa", "offers": [{"price": 20000, "currency": "INR"}]}
+        return {"status": "ok", "hotels": [hotel], "currency": "INR", "searched_at": 1}
+
+    monkeypatch.setattr(letsfg_rest, "search_hotels", search)
+    u = {
+        "destination_city": "Goa",
+        "start_date": "2026-12-10",
+        "end_date": "2026-12-12",
+        "pax": 4,
+        "rooms": 2,
+    }
+    out = steps.stays(u)
+    assert asked == {"adults": 4, "rooms": 2} and out["rates"][0]["rooms"] == 2 and out["rooms_searched"] == 2
+    out = steps.stays(u | {"rooms": None})
+    assert asked["rooms"] == 1 and out["rates"][0]["rooms"] == 1  # one room for everyone: known, not assumed
+    # what the traveller says: "2 rooms"; more rooms than people, or none said
+    base = {k: None for k in ("origin_city", "destination_city", "start_date", "end_date")} | {"pax": 3}
+    assert _checked(base | {"rooms": 2})["rooms"] == 2
+    assert _checked(base | {"rooms": 7})["rooms"] == 3
+    assert _checked(base)["rooms"] is None
+
+
 def test_an_unlisted_city_is_tier_2_and_says_so():
-    ev = E.evaluate_stay({"price": 15400}, {}, hctx(**TIERS), nights=2, city="Goa")
+    ev = E.evaluate_stay({"price": 15400}, {}, hctx(**TIERS), nights=2, rooms=1, city="Goa")
     assert msgs(ev) == ["₹7,700/night > ₹5,000 cap (Goa not on the city list, tier 2 used)"]
     tiers = R.default_settings() | {"city_tiers": {"goa": 1}}
     assert (
@@ -617,6 +694,60 @@ def test_book_confirm_guard_in_every_mode(policy_db, details_ok, mode):
     [d] = got
     assert (d["status"], d["mode"], d["version"], d["excess_inr"]) == ("out", mode, 1, 4200)
     assert d["reason"] == ("Only flight before the client meeting" if mode == "require_reason" else None)
+
+
+USD_FARE = web_offer("U", 150, "07:10", "09:20") | {"currency": "USD"}  # no USD rate: can't check
+
+
+@pytest.mark.parametrize("mode", ["warn", "require_reason", "block"])
+def test_cant_check_books_in_every_mode_and_is_recorded(policy_db, details_ok, mode):
+    make_policy(mode=mode, flight={"max_fare_inr": 10000, "min_advance_days": None})
+    s = Search(
+        id="s-u",
+        user=USER,
+        text=f"policy test: unknown {mode}",
+        status="ok",
+        route=WEB_ROUTE,
+        search_id="S1",
+        offers=[USD_FARE],
+        found=1,
+    )
+    rid = web_booking.confirm_and_book(s, "U", USER)  # no reason asked
+    [d] = decisions_for(rid)
+    assert (d["status"], d["mode"], d["reason"], d["violations"]) == ("unknown", mode, None, [])
+    assert d["unchecked"] == [{"rule": "max_fare", "message": "Can't check: currency"}]
+
+
+def test_cant_check_is_recorded_at_slack_confirm(policy_db, monkeypatch):
+    make_policy(mode="block", flight={"max_fare_inr": 10000, "min_advance_days": None})
+    monkeypatch.setattr(bot_app.threading, "Thread", lambda **kw: SimpleNamespace(start=lambda: None))
+    monkeypatch.setattr(bot_app, "_request_passenger_details", lambda client, row, trigger: False)
+    client = MagicMock()
+    client.conversations_open.return_value = {"channel": {"id": "D1"}}
+    rid, _ = db.new_request(USER, "policy test: unknown slack", "claude")
+    picked = offer_logic.pick_record(WEB_ROUTE, "S1", USD_FARE, offers_found=1)
+    db.update(rid, status="awaiting_confirm", details=picked)
+    bot_app._handle_decision(slack_body(), client, {"value": json.dumps({"row": rid})}, "confirmed")
+    assert db.get(rid)["status"] == "confirmed"  # block mode, but can't check is never refused
+    [d] = decisions_for(rid)
+    assert (d["status"], d["reason"]) == ("unknown", None)
+    assert d["unchecked"] == [{"rule": "max_fare", "message": "Can't check: currency"}]
+
+
+def test_cant_check_is_recorded_at_planner_checkout(policy_db, world, monkeypatch, booking_stub):
+    make_policy(
+        mode="block",
+        flight={"max_fare_inr": None, "min_advance_days": None, "max_stops": None},
+        hotel={"max_per_night_inr": {"tier1": None, "tier2": None, "tier3": None}, "max_stars": 4},
+    )
+    trip_id = lock_planned(world, monkeypatch, dict(CHEAPER, id="C"))
+    state = plan_store.get(trip_id)["state"]
+    state["stay"]["rate"]["hotel"].pop("stars")  # LetsFG gave no star rating
+    plan_store.update(trip_id, state=state)
+    plan_service.book(trip_id, USER)
+    [d] = service.decisions("plan_stay", trip_id)
+    assert (d["status"], d["kind"], d["reason"]) == ("unknown", "hotel", None)
+    assert d["unchecked"] == [{"rule": "max_stars", "message": "Can't check: star rating not given"}]
 
 
 def test_book_guard_never_trusts_the_page(policy_db, details_ok):
@@ -1028,6 +1159,14 @@ def test_trip_items_and_hotel_rooms_get_badges(policy_db):
     }
     out = badges.hotel_rooms(details, rate, USER, city="Goa")
     assert [r["policy"]["status"] for r in out["rooms"]] == ["in", "out"] and out["policy"]["status"] == "in"
+    assert out["rooms"][1]["policy"]["violations"][0]["message"].endswith("(assumed 1 room)")
+    # a rate saved with its room count: 2 rooms halve the per-night price
+    out = badges.hotel_rooms(details, rate | {"rooms": 2}, USER, city="Goa")
+    assert [r["policy"]["status"] for r in out["rooms"]] == ["in", "in"]
+    ev = badges.trip_item(
+        "hotel", {"_rate": rate | {"offer": {"price": 30000}, "rooms": 2}}, USER, nights=2, city="Goa"
+    )
+    assert msgs(ev) == ["₹7,500/night > ₹5,000 cap (Goa not on the city list, tier 2 used)"]
 
 
 # --- the admin API -------------------------------------------------------------------------
@@ -1091,10 +1230,16 @@ def test_admin_saves_versions_and_reads_the_report(policy_db):
         evaluation=evaluation("in", "block") | {"version": 2},
         summary="in",
     )
+    unk = evaluation("unknown", "block") | {"policy_id": v2["id"], "version": 2}
+    service.record(ref_type="booking", ref_id=3, kind="flight", user=USER, evaluation=unk, summary="USD fare")
     month = __import__("datetime").datetime.now(__import__("datetime").UTC).strftime("%Y-%m")
     status, rep = call("GET", "/api/policy/report", {"user": ADMIN, "from": month, "to": month})
     assert status == 200 and rep["total_count"] == 1 and rep["total_excess_inr"] == 4200
+    assert rep["total_unchecked"] == 1
     [row] = rep["rows"]
+    assert (row["count"], row["unchecked_count"]) == (1, 1)
+    assert [b["status"] for b in row["bookings"]] == ["out", "unknown"]
+    assert row["bookings"][1]["unchecked"][0]["message"] == "Can't check: star rating not given"
     assert (
         row["name"] == "Test User"
         and row["month"] == month

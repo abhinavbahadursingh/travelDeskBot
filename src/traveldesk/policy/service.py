@@ -186,7 +186,7 @@ def stay(
     *,
     nights: int | None,
     city: str | None = None,
-    rooms: int = 1,
+    rooms: int | None = None,
 ) -> dict | None:
     snap = _checking()
     if not snap:
@@ -197,10 +197,11 @@ def stay(
 
 
 def rate(rate: dict | None, user: str | None, *, nights: int | None, city: str | None = None) -> dict | None:
-    """A hotel rate as the planner keeps it ({"hotel", "offer"})."""
+    """A hotel rate as the planner keeps it ({"hotel", "offer", "rooms"}); `rooms` is missing on
+    rates saved before it was kept (the check then assumes 1 room and says so)."""
     if not rate:
         return None
-    return stay(rate.get("offer"), rate.get("hotel"), user, nights=nights, city=city)
+    return stay(rate.get("offer"), rate.get("hotel"), user, nights=nights, city=city, rooms=rate.get("rooms"))
 
 
 # --- the admin page -------------------------------------------------------------------------
@@ -353,8 +354,10 @@ def _month_start(month: str | None, default: date) -> date:
 
 
 def report(start: str | None = None, end: str | None = None) -> dict:
-    """Out-of-policy bookings from month `start` to month `end` (YYYY-MM, both included),
-    grouped by person and month, with each booking's reasons and spend over the caps."""
+    """Out-of-policy and can't-check bookings from month `start` to month `end` (YYYY-MM, both
+    included), grouped by person and month: `count` / `excess_inr` are the out-of-policy ones,
+    `unchecked_count` the ones some rule couldn't be checked for. `bookings` lists both, each
+    with its status, reasons and the rules left unchecked."""
     today = trip_dates.today()
     first = _month_start(start, date(today.year, 1, 1))
     last = _month_start(end, date(today.year, today.month, 1))
@@ -366,7 +369,7 @@ def report(start: str | None = None, end: str | None = None) -> dict:
             s.scalars(
                 select(PolicyDecision)
                 .where(
-                    PolicyDecision.status == "out",
+                    PolicyDecision.status.in_(("out", "unknown")),
                     PolicyDecision.created_at >= lo,
                     PolicyDecision.created_at < hi,
                 )
@@ -384,12 +387,16 @@ def report(start: str | None = None, end: str | None = None) -> dict:
                 "name": _name(d["user"]),
                 "month": month,
                 "count": 0,
+                "unchecked_count": 0,
                 "excess_inr": 0,
                 "bookings": [],
             },
         )
-        g["count"] += 1
-        g["excess_inr"] += d["excess_inr"] or 0
+        if d["status"] == "out":
+            g["count"] += 1
+            g["excess_inr"] += d["excess_inr"] or 0
+        else:
+            g["unchecked_count"] += 1
         g["bookings"].append(d)
     out = sorted(groups.values(), key=lambda g: (g["month"], g["name"].lower()))
     return {
@@ -397,6 +404,7 @@ def report(start: str | None = None, end: str | None = None) -> dict:
         "to": last.isoformat()[:7],
         "rows": out,
         "total_count": sum(g["count"] for g in out),
+        "total_unchecked": sum(g["unchecked_count"] for g in out),
         "total_excess_inr": sum(g["excess_inr"] for g in out),
     }
 

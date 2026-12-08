@@ -210,16 +210,19 @@ def stays(u: dict) -> dict:
     city = letsfg_rest.hotel_city(u["destination_city"])
     if not city:
         raise StepError(f"LetsFG has no hotels listed for {u['destination_city']}.")
+    # The rooms searched: what the traveller asked for, else LetsFG's default of one room for
+    # everyone. Kept on each rate: the travel policy's per-night cap is per room.
+    rooms = len(letsfg_rest.room_split(u["pax"], u.get("rooms")))
     found = letsfg_rest.search_hotels(
-        city, u["start_date"], u["end_date"], adults=u["pax"], near=u.get("stay_near") or None
+        city, u["start_date"], u["end_date"], adults=u["pax"], rooms=rooms, near=u.get("stay_near") or None
     )
     if found.get("status") != "ok":
         raise StepError(found.get("message") or "The hotel search failed.")
-    rates = _rates(found["hotels"])
+    rates = [{**r, "rooms": rooms} for r in _rates(found["hotels"])]
     if not rates:
         raise StepError(f"No hotel rooms found in {u['destination_city']} for these dates.")
     # Every room of each hotel, for the "View details" popup (hotels/details.py).
-    rooms = {
+    options = {
         str(h["hotel_code"]): room_options(h.get("offers") or [])
         for h in found["hotels"]
         if h.get("hotel_code") is not None
@@ -227,7 +230,8 @@ def stays(u: dict) -> dict:
     return {
         "city": city,
         "rates": rates,
-        "rooms": rooms,
+        "rooms": options,
+        "rooms_searched": rooms,
         "searched_at": found["searched_at"],
         "currency": found["currency"],
     }

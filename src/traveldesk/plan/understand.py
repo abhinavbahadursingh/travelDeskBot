@@ -62,6 +62,7 @@ SCHEMA = {
         "budget_covers": {"type": "string", "enum": list(BUDGET_COVERS)},
         "red_eye_ok": {"type": ["boolean", "null"]},
         "checked_bags": {"type": ["integer", "null"]},
+        "rooms": {"type": ["integer", "null"]},
         "layout_requests": {"type": "array", "items": _STR},
         "facts": {
             "type": "array",
@@ -116,6 +117,7 @@ SCHEMA = {
         "budget_covers",
         "red_eye_ok",
         "checked_bags",
+        "rooms",
         "layout_requests",
         "facts",
         "questions",
@@ -178,6 +180,7 @@ Rules:
   that aren't musts ("beaches, food") go in activities, not here.
 - red_eye_ok: false when they rule out night flights, true when they accept
   them, else null. checked_bags: checked bags per traveller when said, else null.
+- rooms: hotel rooms when they say how many ("2 rooms", "a room each" = pax), else null.
 - layout_requests: the traveller's instructions about the day-by-day plan that
   no field above holds: a time ("dinner at 20:30 every day"), moving, swapping,
   adding or dropping an item or a sight ("drop Fort Aguada", "swap day 2 and
@@ -285,6 +288,13 @@ def _checked(ex: dict) -> dict:
     out["red_eye_ok"] = out.get("red_eye_ok") if isinstance(out.get("red_eye_ok"), bool) else None
     bags = out.get("checked_bags")
     out["checked_bags"] = bags if isinstance(bags, int) and 0 <= bags <= 3 else None
+    rooms = out.get("rooms")
+    # LetsFG: one to five rooms, each with at least one adult.
+    out["rooms"] = (
+        min(rooms, 5, out["pax"])
+        if isinstance(rooms, int) and not isinstance(rooms, bool) and rooms >= 1
+        else None
+    )
     out["layout_requests"] = [
         str(r).strip()[:200] for r in out.get("layout_requests") or [] if str(r).strip()
     ][:20]
@@ -353,6 +363,7 @@ AFFECTS = {
     # TODO(item 5): flight ranking will use these; until then no new search.
     "red_eye_ok": set(),
     "checked_bags": set(),
+    "rooms": {"stays"},
     "layout_requests": set(),  # the itinerary only
 }
 

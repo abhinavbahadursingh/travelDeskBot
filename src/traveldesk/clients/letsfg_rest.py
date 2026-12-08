@@ -606,12 +606,14 @@ def search_hotels(
     check_out: str,
     *,
     adults: int = 1,
+    rooms: int | None = None,
     near: str | None = None,
     max_total_price: float | None = None,
     limit: int = 30,
 ) -> dict:
     """{"status": "ok", "hotels", "currency", "searched_at"} or {"status": "failed", "message"}.
-    Prices are in config.CURRENCY, for the whole stay."""
+    Prices are in config.CURRENCY, for the whole stay and every room. Without `rooms` LetsFG
+    searches one room for the whole party; with 2+ the adults are spread over them."""
     body: dict[str, Any] = {
         **city,
         "check_in": check_in,
@@ -624,6 +626,10 @@ def search_hotels(
     }
     if near:
         body["near"] = near
+    split = room_split(adults, rooms)
+    if len(split) > 1:
+        body["rooms"] = [{"adults": n} for n in split]
+        del body["adults"]  # LetsFG reads the party from `rooms` when it is there
     if max_total_price:
         body["max_total_price"] = max_total_price
     try:
@@ -637,6 +643,13 @@ def search_hotels(
         "searched_at": int(time.time()),
         "caveats": data.get("caveats") or [],
     }
+
+
+def room_split(adults: int, rooms: int | None) -> list[int]:
+    """Adults per room: as even as possible, one to five rooms, never an empty room."""
+    adults = max(1, adults)
+    n = max(1, min(rooms or 1, 5, adults))
+    return [adults // n + (1 if i < adults % n else 0) for i in range(n)]
 
 
 def book_hotel(body: dict) -> dict:

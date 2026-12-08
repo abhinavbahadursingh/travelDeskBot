@@ -6,7 +6,7 @@
                                                        → 201 the new version (400 field_errors)
   GET  /api/policy/versions                admin       → [{id, version, mode, note, created_by, live}]
   GET  /api/policy/versions/<id>           admin       → that version, read-only
-  GET  /api/policy/report?from=YYYY-MM&to=YYYY-MM  admin → out-of-policy bookings by person and month
+  GET  /api/policy/report?from=YYYY-MM&to=YYYY-MM  admin → out-of-policy and can't-check bookings by person and month
 
 Admins are checked here, on the server: travellers.json "admin": true or TRAVEL_ADMIN_SLACK_IDS.
 Saving never changes a version: it adds the next one, which goes live.

@@ -484,10 +484,11 @@ def evaluate_stay(
     ctx: Context,
     *,
     nights: int | None,
-    rooms: int = 1,
+    rooms: int | None = None,
     city: str | None = None,
 ) -> dict:
-    """One hotel room rate. `offer`: the room ({"price" (whole stay), "currency", "refundable"…});
+    """One hotel rate. `rooms`: how many rooms its price covers; None (not known) counts as
+    1 room and the reason says "(assumed 1 room)". `offer`: the room ({"price" (whole stay), "currency", "refundable"…});
     `hotel`: {"name", "stars", "chain", "city"…}; `city`: the trip's destination (tiers are by
     city, and a hotel's own `city` is often a suburb), else the hotel's city."""
     out = _Out(ctx)
@@ -495,6 +496,8 @@ def evaluate_stay(
     offer = offer if isinstance(offer, dict) else {}
     hotel = hotel if isinstance(hotel, dict) else {}
     where = city or hotel.get("city")
+    assumed = not (isinstance(rooms, int) and rooms >= 1)
+    rooms = 1 if assumed else rooms
 
     caps = r.get("max_per_night_inr") or {}
     if any(caps.get(t) for t in R.TIERS):
@@ -510,7 +513,7 @@ def evaluate_stay(
         else:
             inr = _inr(out, price, offer.get("currency"), "max_per_night")
             if inr is not None:
-                per = inr / nights / max(1, rooms)
+                per = inr / nights / rooms
                 if round(per) > cap:
                     tier_note = (
                         f"tier {tier} city"
@@ -519,11 +522,12 @@ def evaluate_stay(
                     )
                     out.broke(
                         "max_per_night",
-                        f"{rupees(per)}/night > {rupees(cap)} cap ({tier_note})",
+                        f"{rupees(per)}/night > {rupees(cap)} cap ({tier_note})"
+                        + (" (assumed 1 room)" if assumed else ""),
                         round(per),
                         cap,
                     )
-                    out.excess += (per - cap) * nights * max(1, rooms)
+                    out.excess += (per - cap) * nights * rooms
 
     most = r.get("max_stars")
     if most is not None:

@@ -100,7 +100,12 @@ def hotel_rooms(details: dict, rate: dict, user: str | None, *, city: str | None
     hotel = rate.get("hotel") or {}
     nights = details.get("nights")
     rooms = [
-        {**room, "policy": service.stay(_room_offer(room), hotel, user, nights=nights, city=city)}
+        {
+            **room,
+            "policy": service.stay(
+                _room_offer(room), hotel, user, nights=nights, city=city, rooms=rate.get("rooms")
+            ),
+        }
         for room in details.get("rooms") or []
     ]
     return {**details, "rooms": rooms, "policy": rooms[0]["policy"] if rooms else None}
