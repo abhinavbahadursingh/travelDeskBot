@@ -213,7 +213,47 @@ def stays(u: dict) -> dict:
     rates = _rates(found["hotels"])
     if not rates:
         raise StepError(f"No hotel rooms found in {u['destination_city']} for these dates.")
-    return {"city": city, "rates": rates, "searched_at": found["searched_at"], "currency": found["currency"]}
+    # Every room of each hotel, for the "View details" popup (hotels/details.py).
+    rooms = {
+        str(h["hotel_code"]): room_options(h.get("offers") or [])
+        for h in found["hotels"]
+        if h.get("hotel_code") is not None
+    }
+    return {
+        "city": city,
+        "rates": rates,
+        "rooms": rooms,
+        "searched_at": found["searched_at"],
+        "currency": found["currency"],
+    }
+
+
+# Keys a room keeps from a LetsFG offer: its booking ids stay out of `rooms`.
+ROOM_KEYS = (
+    "room",
+    "board",
+    "price",
+    "currency",
+    "refundable",
+    "free_cancellation_until",
+    "refund_pct",
+    "cancellation_policy",
+    "bed",
+    "max_occupancy",
+    "room_size_m2",
+    "room_view",
+)
+MAX_ROOMS = 20
+
+
+def room_options(offers: list[dict]) -> list[dict]:
+    """A hotel's offers trimmed to ROOM_KEYS, cheapest first (the details popup's rooms)."""
+    rooms = [
+        {k: o[k] for k in ROOM_KEYS if o.get(k) is not None}
+        for o in offers
+        if isinstance(o, dict) and isinstance(o.get("price"), (int, float))
+    ]
+    return sorted(rooms, key=lambda r: r["price"])[:MAX_ROOMS]
 
 
 def _rates(hotels: list[dict]) -> list[dict]:
@@ -264,6 +304,7 @@ def stay_view(rate: dict, u: dict, searched_at: int) -> dict:
     ]
     nights = _nights(u)
     return {
+        "hotelId": str(h["hotel_code"]) if h.get("hotel_code") is not None else None,
         "name": h.get("name") or "Hotel",
         "sub": " · ".join(str(b) for b in bits if b),
         "price": o["price"],

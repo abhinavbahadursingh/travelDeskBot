@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import time
 import unicodedata
 from datetime import date
@@ -228,3 +229,174 @@ _SKIP = (
 def _not_a_sight(description: str) -> bool:
     d = description.lower()
     return any(w in d for w in _SKIP)
+
+
+# ---- Sample photos of one place (the "Worth seeing" popup) ----------------------------------
+
+PHOTO_LIMIT = 8
+_PHOTO_TTL = 6 * 3600
+_photo_cache: dict[str, tuple[float, list[dict]]] = {}
+# Files on an article that are not photos of the place.
+_NOT_A_PHOTO = (
+    "logo", "icon", "flag", "map", "locator", "coat of arms", "emblem", "seal", "symbol",
+    "commons-", "wikidata", "wiktionary", "edit-", "signature", "diagram", "plan of", "question_book",
+)  # fmt: skip
+
+
+def _caption(title: str) -> str:
+    """ "File:Taj_Mahal_(Edited).jpeg" -> "Taj Mahal (Edited)"."""
+    name = title.split(":", 1)[-1].rsplit(".", 1)[0]
+    return name.replace("_", " ").strip()[:120]
+
+
+_LEAD_IN = re.compile(
+    r"^(visit|see|explore|tour of|walk (?:around|through)|day trip to|trip to)\s+(the\s+)?", re.I
+)
+
+
+def _candidates(text: str) -> list[str]:
+    """Names inside an itinerary line: "Sunset at Fort Aguada" -> ["Fort Aguada"],
+    "Visit the Basilica of Bom Jesus" -> ["Basilica of Bom Jesus"]. Longest first."""
+    out = []
+    stripped = _LEAD_IN.sub("", text).strip()
+    if stripped and stripped != text:
+        out.append(stripped)
+    for sep in (" at ", " in ", " to ", " near ", " around "):
+        if sep in text:
+            out.append(text.rsplit(sep, 1)[1].strip())
+    return [c for c in dict.fromkeys(out) if len(c) > 2]
+
+
+def _best_article(text: str) -> str | None:
+    """The top Wikipedia search hit for free text, only when its title is in that text
+    (so "Visit Bom Jesus" never turns into a church of the same name elsewhere)."""
+    data = _get(
+        "wikipedia_search",
+        WIKI_URL,
+        {
+            "action": "query",
+            "format": "json",
+            "formatversion": 2,
+            "list": "search",
+            "srsearch": text,
+            "srlimit": 5,
+        },
+    )
+    low = text.lower()
+    for hit in ((data or {}).get("query") or {}).get("search") or []:
+        title = str(hit.get("title") or "")
+        if title and title.split(" (")[0].lower() in low:
+            return title
+    return None
+
+
+SUMMARY_CHARS = 600
+
+
+def place_photos(title: str, *, limit: int = PHOTO_LIMIT) -> list[dict]:
+    """Photos on a place's Wikipedia article: [{url, caption, page}], the lead image first."""
+    return place_info(title)["photos"][:limit]
+
+
+def place_info(title: str) -> dict:
+    """A place's photos and short description from its Wikipedia article:
+    {"photos": [{url, caption, page}], "summary": str | None, "article": url | None}.
+    Free text ("Sunset at Fort Aguada") tries the place's name in it, then a search hit whose
+    title is in the text. Empty when there is no article or Wikipedia can't be reached (not
+    cached then)."""
+    key = " ".join(title.split()).lower()
+    hit = _photo_cache.get(key)
+    if hit and time.monotonic() - hit[0] < _PHOTO_TTL:
+        return hit[1]
+    info = _article(title)
+    if info == {}:
+        for name in _candidates(title):
+            if (info := _article(name)) != {}:
+                break
+        if info == {}:
+            found = _best_article(title)
+            info = _article(found) if found and found.lower() != key else {}
+    if info is None:
+        return {"photos": [], "summary": None, "article": None}  # ask again next time
+    out = {"photos": [], "summary": None, "article": None, **info}
+    if len(_photo_cache) > 500:
+        _photo_cache.clear()
+    _photo_cache[key] = (time.monotonic(), out)
+    return out
+
+
+def _summary(text: str) -> str | None:
+    """The article's opening, cut at a sentence end within SUMMARY_CHARS."""
+    text = " ".join(str(text or "").split())
+    if len(text) <= SUMMARY_CHARS:
+        return text or None
+    cut = text[:SUMMARY_CHARS]
+    end = cut.rfind(". ")
+    return cut[: end + 1] if end > 80 else cut.rstrip() + "…"
+
+
+def _article(title: str) -> dict | None:
+    """One article's photos, summary and link; {} when there is no such article, None when
+    the lookup failed."""
+    page = _get(
+        "wikipedia_photos",
+        WIKI_URL,
+        {"action": "query", "format": "json", "formatversion": 2, "redirects": 1, "titles": title,
+         "prop": "pageimages|extracts|info", "piprop": "name", "exintro": 1, "explaintext": 1,
+         "inprop": "url"},
+    )  # fmt: skip
+    if page is None:
+        return None
+    pages = [p for p in ((page.get("query") or {}).get("pages") or []) if not p.get("missing")]
+    if not pages:
+        return {}
+    art = pages[0]
+    data = _get(
+        "wikipedia_photos",
+        WIKI_URL,
+        {
+            "action": "query",
+            "format": "json",
+            "formatversion": 2,
+            "titles": art.get("title") or title,
+            "generator": "images",
+            "gimlimit": 50,
+            "prop": "imageinfo",
+            "iiprop": "url|mime|size",
+            "iiurlwidth": 1200,
+        },
+    )
+    if data is None:
+        return None
+    out = []
+    for p in ((data.get("query") or {}).get("pages")) or []:
+        info = (p.get("imageinfo") or [{}])[0]
+        file_title = str(p.get("title") or "")
+        low = file_title.lower()
+        if info.get("mime") not in ("image/jpeg", "image/png", "image/webp"):
+            continue
+        if (
+            (info.get("width") or 0) < 500
+            or (info.get("height") or 0) < 300
+            or any(w in low for w in _NOT_A_PHOTO)
+        ):
+            continue
+        url = info.get("thumburl") or info.get("url")
+        if url:
+            out.append(
+                {
+                    "url": url,
+                    "caption": _caption(file_title),
+                    "page": info.get("descriptionurl"),
+                    "_f": file_title,
+                }
+            )
+    if not out:
+        return {}  # an article without photos is not the place we want: try the next name
+    lead_name = art.get("pageimage")
+    out.sort(key=lambda x: x["_f"].split(":", 1)[-1].replace(" ", "_") != lead_name)  # lead photo first
+    return {
+        "photos": [{k: v for k, v in x.items() if k != "_f"} for x in out[:PHOTO_LIMIT]],
+        "summary": _summary(art.get("extract") or ""),
+        "article": art.get("fullurl"),
+    }
