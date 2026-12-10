@@ -36,6 +36,12 @@ _MSG = "TBO Air API is not integrated yet (no credentials). See TODO(TBO) in tra
 class TBOSupplier:
     name = "tbo"
     supports_hold = True  # TBO supports held PNRs; flip only matters once implemented
+    payment_mode = "wallet"  # TBO deducts from the prepaid agency balance (base.Prepaid)
+
+    def wallet_balance_paise(self, *, trace_id: str) -> int:
+        # TODO(TBO): agency balance (GetAgencyBalance); check it before book() and alert below
+        # OpsSettings.tbo_low_balance_alert_paise.
+        raise NotImplementedError(_MSG)
 
     def search(self, q: SearchQuery, *, trace_id: str) -> list[Offer]:
         raise NotImplementedError(_MSG)

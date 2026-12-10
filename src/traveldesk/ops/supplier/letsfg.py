@@ -19,9 +19,12 @@ from typing import Any
 from traveldesk.ops.supplier.base import (
     BookingResult,
     CancelResult,
+    FareConditions,
+    Leg,
     Offer,
     PriceQuote,
     SearchQuery,
+    Segment,
     SupplierError,
     SupplierUnsupported,
     TravelerDetails,
@@ -63,8 +66,106 @@ def _segment_time(seg: dict, key: str, side: str) -> datetime | None:
     return as_utc(naive, naive_tz=tz) if tz else None  # unknown airport: offset unknown
 
 
-def offer_from_raw(raw: dict, search_id: str | None) -> Offer | None:
-    """LetsFG offer dict → Offer. None when it has no id or no usable price."""
+def _text(v: Any) -> str | None:
+    s = str(v).strip() if v is not None else ""
+    return s or None
+
+
+def _positive_int(v: Any) -> int | None:
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+
+def _segment(seg: dict) -> Segment:
+    return Segment(
+        origin=str(seg.get("origin") or ""),
+        destination=str(seg.get("destination") or ""),
+        depart_at=_segment_time(seg, "departure", "origin"),
+        arrive_at=_segment_time(seg, "arrival", "destination"),
+        depart_local=_text(seg.get("departure")),
+        arrive_local=_text(seg.get("arrival")),
+        carrier=_text(seg.get("airline")),
+        carrier_name=_text(seg.get("airline_name")),
+        flight_no=_text(seg.get("flight_no")),
+        cabin=_text(seg.get("cabin_class") or seg.get("cabin")),
+        duration_s=_positive_int(seg.get("duration_seconds")),
+    )
+
+
+def _dict_segments(segs: Any) -> list[dict]:
+    return [s for s in segs or [] if isinstance(s, dict)]
+
+
+def legs_from_raw(raw: dict) -> tuple[Leg, ...]:
+    """outbound, inbound, then any flat top-level `segments`: the order flight_scope.segments
+    reads them in, so Offer.signature() equals flight_scope.signature(raw)."""
+    legs = []
+    for key in ("outbound", "inbound"):
+        part = raw.get(key)
+        if isinstance(part, dict) and (segs := _dict_segments(part.get("segments"))):
+            legs.append(
+                Leg(tuple(_segment(s) for s in segs), _positive_int(part.get("total_duration_seconds")))
+            )
+    if flat := _dict_segments(raw.get("segments")):
+        legs.append(Leg(tuple(_segment(s) for s in flat)))
+    return tuple(legs)
+
+
+def rule_level(value: Any) -> str:
+    """LetsFG refund/change text → allowed | allowed_with_fee | not_allowed | unknown.
+
+    The same reading as policy/evaluate._refund_level."""
+    v = str(value or "").strip().lower()
+    if not v or v in ("unknown", "none", "null"):
+        return "unknown"
+    if "not" in v or v.startswith("non") or v in ("no", "false"):
+        return "not_allowed"
+    if "fee" in v:
+        return "allowed_with_fee"
+    if "allowed" in v or "free" in v or v in ("yes", "true", "refundable"):
+        return "allowed"
+    return "unknown"
+
+
+def bag_level(value: Any) -> str:
+    """LetsFG bag text ("included", "not_included", "unknown", …) → included | not_included | unknown."""
+    v = str(value or "").strip().lower()
+    if not v or "unknown" in v:
+        return "unknown"
+    if "not" in v or "excluded" in v or v in ("no", "none", "false"):
+        return "not_included"
+    if "included" in v:
+        return "included"
+    return "unknown"
+
+
+def _penalty_paise(v: Any) -> int | None:
+    """Only a number becomes paise; text such as "varies" stays unknown (None)."""
+    return to_paise(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def conditions_from_raw(raw: dict) -> FareConditions:
+    c = raw.get("conditions") if isinstance(raw.get("conditions"), dict) else {}
+    change_fee = _penalty_paise(c.get("change_penalty_amount"))
+    if change_fee is None:
+        change_fee = _penalty_paise(c.get("change_fee_amount"))
+    return FareConditions(
+        refund=rule_level(c.get("refund_before_departure")),
+        change=rule_level(c.get("change_before_departure")),
+        refund_penalty_paise=_penalty_paise(c.get("refund_penalty_amount")),
+        change_fee_paise=change_fee,
+        checked_bag=bag_level(c.get("checked_bag")),
+        carry_on=bag_level(c.get("carry_on")),
+        fare_family=_text(c.get("fare_family")),
+        self_transfer=str(c.get("self_transfer") or "").lower() in ("self_transfer", "true", "yes"),
+        seller=_text(c.get("seller_label")) or _text(c.get("booking_provider")),
+    )
+
+
+def offer_from_raw(raw: dict, search_id: str | None, *, adults: int = 1) -> Offer | None:
+    """LetsFG offer dict → Offer. None when it has no id or no usable price.
+
+    `adults`: the party the search was made for; fare_paise is LetsFG's price as given, taken to
+    cover that party."""
     scope = _scope()
     price = scope.offer_price(raw)
     offer_id = raw.get("id") or raw.get("offer_id")
@@ -77,9 +178,7 @@ def offer_from_raw(raw: dict, search_id: str | None) -> Offer | None:
     )
     first, last_out = (out_segs[0], out_segs[-1]) if out_segs else ({}, {})
     route = "-".join(scope.airports(raw)) or "?"
-    conditions = raw.get("conditions") if isinstance(raw.get("conditions"), dict) else {}
-    refund_rule = str(conditions.get("refund_before_departure") or "").lower()
-    refundable = None if not refund_rule else ("not" not in refund_rule)
+    conditions = conditions_from_raw(raw)
     return Offer(
         supplier="letsfg",
         offer_id=str(offer_id),
@@ -90,8 +189,13 @@ def offer_from_raw(raw: dict, search_id: str | None) -> Offer | None:
         fare_paise=to_paise(price),
         carrier=first.get("airline"),
         flight_no=first.get("flight_no"),
-        refundable=refundable,
+        # Unknown rule → None (was True before the neutral model: "unknown" has no "not").
+        refundable=None if conditions.refund == "unknown" else conditions.refund != "not_allowed",
         raw=raw,
+        legs=legs_from_raw(raw),
+        conditions=conditions,
+        adults=max(1, int(adults or 1)),
+        currency=str(raw.get("currency") or "INR").upper(),
     )
 
 
@@ -168,6 +272,7 @@ def offer_from_pick(pick: dict, *, route: str, depart_at: datetime | None, fare_
         carrier=first["airline"] or None,
         flight_no=first["flight_no"] or None,
         raw=raw,
+        legs=legs_from_raw(raw),
     )
 
 
@@ -217,6 +322,7 @@ def _result_from_rest(out: dict, *, ref: str | None) -> BookingResult:
 class LetsFGSupplier:
     name = "letsfg"
     supports_hold = False
+    payment_mode = "pay_link"  # LetsFG charges the saved card or hands back a secure pay page
 
     def search(self, q: SearchQuery, *, trace_id: str) -> list[Offer]:
         def call() -> list[Offer]:
@@ -231,7 +337,8 @@ class LetsFGSupplier:
             if out.get("status") != "ok":
                 raise SupplierError(str(out.get("message") or "search failed"), code=str(out.get("status")))
             sid = out.get("search_id")
-            return [o for o in (offer_from_raw(r, sid) for r in out.get("offers") or []) if o]
+            offers = (offer_from_raw(r, sid, adults=q.adults) for r in out.get("offers") or [])
+            return [o for o in offers if o]
 
         return logged_call(self.name, "search", trace_id, call, route=f"{q.origin}-{q.destination}")
 

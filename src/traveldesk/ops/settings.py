@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -47,6 +47,22 @@ class OpsSettings(BaseSettings):
 
     display_tz: str = "Asia/Kolkata"
     supplier: str = "letsfg"  # letsfg | tbo
+    hotel_supplier: str = ""  # letsfg | tbo; empty = the same as `supplier`
+
+    # TBO (stubs until credentials arrive: ops/supplier/tbo.py, tbo_hotels.py)
+    tbo_env: Literal["staging", "live"] = "staging"
+    tbo_air_base_url: str = ""
+    tbo_hotel_base_url: str = ""
+    tbo_client_id: str = ""
+    tbo_username: str = ""
+    tbo_password: SecretStr = SecretStr("")
+    tbo_agency_id: str = ""
+    tbo_end_user_ip: str = ""  # the IP TBO has on file for this agency's server
+    # The Hotel API has its own login, separate from Air.
+    tbo_hotel_username: str = ""
+    tbo_hotel_password: SecretStr = SecretStr("")
+    # Alert when the prepaid agency wallet falls below this (₹50,000).
+    tbo_low_balance_alert_paise: int = 5_000_000
 
     # Slack (the scheduler posts with the bot's token; the bot itself handles button clicks)
     slack_bot_token: str = ""

@@ -3,6 +3,15 @@
 Nothing outside `traveldesk.ops.supplier` may call LetsFG/TBO directly. Every
 call goes through `logged_call`, which writes one log line with the trace_id,
 operation, duration and outcome.
+
+The value types here are supplier-neutral. Callers read an offer's `legs`,
+`conditions`, `fare_paise`, `adults` and `currency`. Only the adapter that made an
+offer's `raw` may read `raw` (its shape is that supplier's own). Code that still
+needs the old LetsFG-shaped dict goes through `compat.as_offer_dict` for now.
+
+How a supplier is paid is not part of `Supplier`: `payment_mode(supplier)` says
+"pay_link" (the supplier hands back a pay page) or "wallet" (it draws on a prepaid
+agency balance, and the supplier also implements `Prepaid`).
 """
 
 from __future__ import annotations
@@ -13,7 +22,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any, Protocol, TypeVar, runtime_checkable
+from typing import Any, Literal, Protocol, TypeVar, runtime_checkable
 
 log = logging.getLogger("traveldesk.ops.supplier")
 
@@ -75,6 +84,55 @@ class SearchQuery:
     cabin: str = "economy"
 
 
+RuleLevel = Literal["allowed", "allowed_with_fee", "not_allowed", "unknown"]
+BagLevel = Literal["included", "not_included", "unknown"]
+
+
+@dataclass(frozen=True)
+class Segment:
+    """One flight. depart_at/arrive_at are aware UTC (None when the airport's zone is unknown);
+    depart_local/arrive_local are the airport-local times as the supplier wrote them."""
+
+    origin: str  # IATA
+    destination: str
+    depart_at: datetime | None = None
+    arrive_at: datetime | None = None
+    depart_local: str | None = None  # "2026-12-22T22:55:00"
+    arrive_local: str | None = None
+    carrier: str | None = None  # IATA airline code
+    carrier_name: str | None = None
+    flight_no: str | None = None  # None when the supplier gave none
+    cabin: str | None = None
+    duration_s: int | None = None
+
+
+@dataclass(frozen=True)
+class Leg:
+    """One direction of a trip (outbound, or the return of a round-trip fare)."""
+
+    segments: tuple[Segment, ...] = ()
+    duration_s: int | None = None  # door to door, when the supplier says
+
+    @property
+    def stops(self) -> int:
+        return max(len(self.segments) - 1, 0)
+
+
+@dataclass(frozen=True)
+class FareConditions:
+    """The fare's rules. "unknown" = the supplier didn't say (never guessed)."""
+
+    refund: RuleLevel = "unknown"  # before departure
+    change: RuleLevel = "unknown"
+    refund_penalty_paise: int | None = None
+    change_fee_paise: int | None = None
+    checked_bag: BagLevel = "unknown"
+    carry_on: BagLevel = "unknown"
+    fare_family: str | None = None
+    self_transfer: bool = False  # separate tickets: bags collected and checked in again
+    seller: str | None = None
+
+
 @dataclass(frozen=True)
 class Offer:
     supplier: str
@@ -83,11 +141,97 @@ class Offer:
     route: str  # "DEL-BOM"
     depart_at: datetime | None
     arrive_at: datetime | None
-    fare_paise: int
+    fare_paise: int  # INR paise, for all `adults` travellers
     carrier: str | None = None
     flight_no: str | None = None
     refundable: bool | None = None
     raw: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
+    legs: tuple[Leg, ...] = ()
+    conditions: FareConditions = FareConditions()
+    adults: int = 1
+    currency: str = "INR"  # what the supplier quoted in; fare_paise is always INR
+
+    @property
+    def segments(self) -> tuple[Segment, ...]:
+        return tuple(s for leg in self.legs for s in leg.segments)
+
+    def signature(self) -> tuple[tuple[str, str, str, str, str], ...]:
+        """Same shape as booking.flight_scope.signature: identifies the same flights across
+        two searches (offer ids differ). (carrier, flight_no, origin, destination, local dep[:16])."""
+        return tuple(
+            (s.carrier or "", s.flight_no or "", s.origin, s.destination, (s.depart_local or "")[:16])
+            for s in self.segments
+        )
+
+
+def _ts(v: Any) -> datetime | None:
+    return datetime.fromisoformat(v) if v else None
+
+
+def _iso(v: datetime | None) -> str | None:
+    return v.isoformat() if v else None
+
+
+def _segment_to_json(s: Segment) -> dict[str, Any]:
+    return {
+        "origin": s.origin,
+        "destination": s.destination,
+        "depart_at": _iso(s.depart_at),
+        "arrive_at": _iso(s.arrive_at),
+        "depart_local": s.depart_local,
+        "arrive_local": s.arrive_local,
+        "carrier": s.carrier,
+        "carrier_name": s.carrier_name,
+        "flight_no": s.flight_no,
+        "cabin": s.cabin,
+        "duration_s": s.duration_s,
+    }
+
+
+def _segment_from_json(d: dict[str, Any]) -> Segment:
+    return Segment(
+        origin=d["origin"],
+        destination=d["destination"],
+        depart_at=_ts(d.get("depart_at")),
+        arrive_at=_ts(d.get("arrive_at")),
+        depart_local=d.get("depart_local"),
+        arrive_local=d.get("arrive_local"),
+        carrier=d.get("carrier"),
+        carrier_name=d.get("carrier_name"),
+        flight_no=d.get("flight_no"),
+        cabin=d.get("cabin"),
+        duration_s=d.get("duration_s"),
+    )
+
+
+def _conditions_to_json(c: FareConditions) -> dict[str, Any]:
+    return {
+        "refund": c.refund,
+        "change": c.change,
+        "refund_penalty_paise": c.refund_penalty_paise,
+        "change_fee_paise": c.change_fee_paise,
+        "checked_bag": c.checked_bag,
+        "carry_on": c.carry_on,
+        "fare_family": c.fare_family,
+        "self_transfer": c.self_transfer,
+        "seller": c.seller,
+    }
+
+
+def _conditions_from_json(d: dict[str, Any] | None) -> FareConditions:
+    if not d:
+        return FareConditions()
+    return FareConditions(
+        refund=d.get("refund") or "unknown",
+        change=d.get("change") or "unknown",
+        refund_penalty_paise=d.get("refund_penalty_paise"),
+        change_fee_paise=d.get("change_fee_paise"),
+        checked_bag=d.get("checked_bag") or "unknown",
+        carry_on=d.get("carry_on") or "unknown",
+        fare_family=d.get("fare_family"),
+        self_transfer=bool(d.get("self_transfer")),
+        seller=d.get("seller"),
+    )
 
 
 def offer_to_json(o: Offer) -> dict[str, Any]:
@@ -97,32 +241,47 @@ def offer_to_json(o: Offer) -> dict[str, Any]:
         "offer_id": o.offer_id,
         "search_id": o.search_id,
         "route": o.route,
-        "depart_at": o.depart_at.isoformat() if o.depart_at else None,
-        "arrive_at": o.arrive_at.isoformat() if o.arrive_at else None,
+        "depart_at": _iso(o.depart_at),
+        "arrive_at": _iso(o.arrive_at),
         "fare_paise": o.fare_paise,
         "carrier": o.carrier,
         "flight_no": o.flight_no,
         "refundable": o.refundable,
         "raw": o.raw,
+        "legs": [
+            {"segments": [_segment_to_json(s) for s in leg.segments], "duration_s": leg.duration_s}
+            for leg in o.legs
+        ],
+        "conditions": _conditions_to_json(o.conditions),
+        "adults": o.adults,
+        "currency": o.currency,
     }
 
 
 def offer_from_json(d: dict[str, Any]) -> Offer:
-    def ts(v: Any) -> datetime | None:
-        return datetime.fromisoformat(v) if v else None
-
+    """Also loads offer_json rows stored before legs/conditions/adults/currency existed."""
     return Offer(
         supplier=d["supplier"],
         offer_id=d["offer_id"],
         search_id=d.get("search_id"),
         route=d["route"],
-        depart_at=ts(d.get("depart_at")),
-        arrive_at=ts(d.get("arrive_at")),
+        depart_at=_ts(d.get("depart_at")),
+        arrive_at=_ts(d.get("arrive_at")),
         fare_paise=int(d["fare_paise"]),
         carrier=d.get("carrier"),
         flight_no=d.get("flight_no"),
         refundable=d.get("refundable"),
         raw=d.get("raw") or {},
+        legs=tuple(
+            Leg(
+                segments=tuple(_segment_from_json(s) for s in leg.get("segments") or []),
+                duration_s=leg.get("duration_s"),
+            )
+            for leg in d.get("legs") or []
+        ),
+        conditions=_conditions_from_json(d.get("conditions")),
+        adults=int(d.get("adults") or 1),
+        currency=d.get("currency") or "INR",
     )
 
 
@@ -165,6 +324,10 @@ class BookingResult:
     pay_expires_at: datetime | None = None  # when the pay link stops working, if the supplier says
     message: str = ""
     raw: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
+    hold_expires_at: datetime | None = None  # state "held": when the supplier drops the hold
+    invoice_no: str | None = None  # from the supplier, when its booking API returns one
+    invoice_amount_paise: int | None = None
+    gst_no: str | None = None  # GSTIN the invoice is billed to
 
 
 @dataclass(frozen=True)
@@ -172,6 +335,8 @@ class CancelResult:
     cancelled: bool
     refund_paise: int | None = None
     message: str = ""
+    pending: bool = False  # accepted, but the supplier settles it later (poll for the refund)
+    supplier_ref: str | None = None  # the cancellation's own reference, when the supplier gives one
 
 
 @runtime_checkable
@@ -214,3 +379,18 @@ class Supplier(Protocol):
         ...
 
     def cancel(self, supplier_ref: str, *, trace_id: str) -> CancelResult: ...
+
+
+PaymentMode = Literal["pay_link", "wallet"]
+
+
+@runtime_checkable
+class Prepaid(Protocol):
+    """A supplier that books against a prepaid agency balance (payment_mode "wallet")."""
+
+    def wallet_balance_paise(self, *, trace_id: str) -> int: ...
+
+
+def payment_mode(supplier: object) -> str:
+    """How bookings with this supplier are paid: "pay_link" (the default) or "wallet"."""
+    return getattr(supplier, "payment_mode", "pay_link")
