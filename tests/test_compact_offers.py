@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from traveldesk import agents
+from traveldesk.clients import letsfg_rest
 
 
 def _seg(origin, dest, dep, arr, airline="AI", name="Air India", no="", secs=3600):
@@ -112,7 +113,7 @@ def test_pick_prompt_has_compact_offers_and_no_urls(monkeypatch):
     monkeypatch.setattr(a.config, "MAX_PRICE", None)
     offers = [raw_offer(f"wo_{i}", 40000 + i) for i in range(30)]
     monkeypatch.setattr(
-        a.letsfg_rest,
+        letsfg_rest,
         "search_flights",
         lambda *_a, **_k: {"status": "ok", "search_id": "S", "offers": offers, "currency": "INR"},
     )

@@ -32,7 +32,10 @@ from datetime import date, datetime, timedelta
 
 from traveldesk import config
 from traveldesk.booking import traveller_profile, trip
-from traveldesk.clients import letsfg_rest
+from traveldesk.ops.supplier import SupplierError, get_hotel_supplier, hotel_store, new_trace_id
+from traveldesk.ops.supplier import compat as supplier_compat
+from traveldesk.ops.supplier.hotel_base import Guest, HotelBookingRequest, HotelQuery
+from traveldesk.ops.units import IST
 from traveldesk.plan import checks, costs, events, itinerary, steps, store
 from traveldesk.plan import understand as und
 from traveldesk.policy import badges as policy_badges
@@ -605,8 +608,11 @@ def _signature(offer: dict) -> tuple:
 
 
 def _search_again(priv: dict) -> dict:
+    """The planned route searched again for the whole party. Each offer's price is one
+    adult's fare (compat.as_offer_dict), as the planner's first search gave it, so the
+    fares compare and costs.flight_cost multiplies it by the travellers once."""
     r = priv["route"]
-    return letsfg_rest.search_flights(
+    return supplier_compat.search_flights(
         r["origin"],
         r["destination"],
         r["date_from"],
@@ -995,18 +1001,24 @@ def advance_stay(t: dict, now: float | None = None) -> None:
         sb |= _book_stay(t)
         changed = True
     elif sb["status"] == "booking" and sb.get("job_id"):
-        r = letsfg_rest.get_hotel_booking(sb["job_id"])
-        if r.get("status") == "succeeded":
+        hotels = get_hotel_supplier(hotel_store.supplier_of((state.get("stay") or {}).get("rate")))
+        try:
+            r = hotels.get_booking(sb["job_id"], trace_id=new_trace_id())
+        except SupplierError as e:
+            if not e.retryable:
+                raise
+            r = None  # status not readable right now: asked again next round
+        if r and r.state == "confirmed":
             sb |= {
                 "status": "booked",
-                "confirmation": r.get("confirmation"),
-                "message": f"Stay booked: {r.get('hotel') or ''} {r.get('room') or ''}".strip(),
+                "confirmation": r.confirmation,
+                "message": f"Stay booked: {r.hotel_name or ''} {r.room or ''}".strip(),
             }
             changed = True
-        elif r.get("status") in ("failed", "attention"):
+        elif r and r.state in ("failed", "needs_attention"):
             sb |= {
                 "status": "failed",
-                "message": r.get("error") or "The stay couldn't be booked. Nothing was charged.",
+                "message": r.message or "The stay couldn't be booked. Nothing was charged.",
             }
             changed = True
     if changed:
@@ -1039,55 +1051,42 @@ def _book_stay(t: dict) -> dict:
             + ". Change the stay in the plan.",
         }
     p = traveller_profile.load(t["user_id"]) or {}
-    o, h = rate["offer"], rate["hotel"]
     title = {"m": "Mr", "f": "Ms"}.get(str(p.get("gender") or "").lower()[:1], "Mr")
-    body = {
-        "session_id": o["session_id"],
-        "hotel_code": h["hotel_code"],
-        "combination_id": o.get("combination_id"),
-        "combination_id_v2": o["combination_id_v2"],
-        "expected_price": o["price"],
-        "expected_cost": o.get("expected_cost", 0),
-        "currency": o.get("currency") or config.CURRENCY,
-        "fx_rate": o.get("fx_rate"),
-        "hotel_name": h.get("name"),
-        **city,
-        "check_in": u["start_date"],
-        "check_out": u["end_date"],
-        "adults": 1,
-        "guests": [
-            {
-                "title": title,
-                "first_name": p.get("given_name"),
-                "last_name": p.get("family_name"),
-                "date_of_birth": p.get("date_of_birth"),
-            }
-        ],
-        "email": p.get("email"),
-        "phone": p.get("phone"),
-        "room_name": o.get("room"),
-        "board": o.get("board"),
-        "refundable": o.get("refundable"),
-        "free_cancellation_until": o.get("free_cancellation_until"),
-        "searched_at": stay["found"]["searched_at"],
-        "idempotency_key": f"plan-{t['id']}-stay",
-    }
-    r = letsfg_rest.book_hotel({k: v for k, v in body.items() if v is not None})
-    if r["status"] == "started":
-        return {"status": "booking", "job_id": r["job_id"], "message": "Booking the stay…"}
-    if r["status"] == "blocked" and r.get("available_from"):
+    found = stay["found"]
+    supplier = hotel_store.supplier_of(rate)
+    hotel, room = hotel_store.read_rate(rate, found, currency=config.CURRENCY)
+    req = HotelBookingRequest(
+        hotel=hotel,
+        rate=room,
+        query=HotelQuery(
+            city=hotel_store.city_from_stored(city, supplier),
+            check_in=date.fromisoformat(u["start_date"]),
+            check_out=date.fromisoformat(u["end_date"]),
+            adults=1,
+        ),
+        guests=(Guest(title, p.get("given_name"), p.get("family_name"), p.get("date_of_birth")),),
+        email=p.get("email"),
+        phone=p.get("phone"),
+        idempotency_key=f"plan-{t['id']}-stay",
+    )
+    r = get_hotel_supplier(supplier).book(req, trace_id=new_trace_id())
+    if r.state == "pending":
+        return {"status": "booking", "job_id": r.supplier_ref, "message": "Booking the stay…"}
+    if r.state == "blocked" and r.available_from:
+        # book_after is read as the server's local time, as LetsFG's IST time always was.
+        local = r.available_from.astimezone(IST).replace(tzinfo=None)
         return {
             "status": "waiting",
-            "book_after": str(r["available_from"])[:16],
-            "message": r.get("message") or "LetsFG allows the stay later.",
+            "book_after": local.isoformat(timespec="minutes"),
+            "message": r.message or "LetsFG allows the stay later.",
         }
-    if r["status"] == "price_changed":
-        now = (r.get("change") or {}).get("now")
+    if r.state == "price_changed":
+        now = r.new_total_paise / 100 if r.new_total_paise is not None else None
         return {
             "status": "needs_you",
             "message": f"The stay costs more now ({_money(now) if now else 'a new price'}). Change the stay in the plan to book it.",
         }
-    return {"status": "failed", "message": r.get("message") or "The stay couldn't be booked."}
+    return {"status": "failed", "message": r.message or "The stay couldn't be booked."}
 
 
 # --- background job -------------------------------------------------------------------

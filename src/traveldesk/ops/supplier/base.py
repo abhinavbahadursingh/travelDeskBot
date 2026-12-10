@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Literal, Protocol, TypeVar, runtime_checkable
@@ -30,12 +30,19 @@ T = TypeVar("T")
 
 
 class SupplierError(RuntimeError):
-    """The supplier refused or failed. `retryable` = safe to try again later with the same key."""
+    """The supplier refused or failed. `retryable` = safe to try again later with the same key.
 
-    def __init__(self, message: str, *, code: str = "error", retryable: bool = False):
+    code "allowance": the account's search quota is used up for now (LetsFG answers HTTP 402
+    or 429); round trips stop the extra one-way searches for a while (fare_choice.note_search).
+    `http_status`: the supplier's HTTP status, when the failure had one."""
+
+    def __init__(
+        self, message: str, *, code: str = "error", retryable: bool = False, http_status: int | None = None
+    ):
         super().__init__(message)
         self.code = code
         self.retryable = retryable
+        self.http_status = http_status
 
 
 class SupplierUnsupported(NotImplementedError):
@@ -104,6 +111,9 @@ class Segment:
     flight_no: str | None = None  # None when the supplier gave none
     cabin: str | None = None
     duration_s: int | None = None
+    # The city the supplier says each airport serves (for the wrong-airport-code check).
+    origin_city: str | None = None
+    destination_city: str | None = None
 
 
 @dataclass(frozen=True)
@@ -164,6 +174,28 @@ class Offer:
         )
 
 
+@dataclass(frozen=True)
+class SearchResult:
+    """One search's offers, plus what the search said about all of them. Iterates, indexes
+    and counts like its offers, so code that took the old list[Offer] still works.
+
+    search_id: the supplier's id for the search (None when it has none); every offer also
+    carries it. currency: what the supplier quoted in (fare_paise is always INR)."""
+
+    offers: tuple[Offer, ...] = ()
+    search_id: str | None = None
+    currency: str = "INR"
+
+    def __iter__(self) -> Iterator[Offer]:
+        return iter(self.offers)
+
+    def __len__(self) -> int:
+        return len(self.offers)
+
+    def __getitem__(self, i: int) -> Offer:
+        return self.offers[i]
+
+
 def _ts(v: Any) -> datetime | None:
     return datetime.fromisoformat(v) if v else None
 
@@ -185,6 +217,8 @@ def _segment_to_json(s: Segment) -> dict[str, Any]:
         "flight_no": s.flight_no,
         "cabin": s.cabin,
         "duration_s": s.duration_s,
+        "origin_city": s.origin_city,
+        "destination_city": s.destination_city,
     }
 
 
@@ -201,6 +235,8 @@ def _segment_from_json(d: dict[str, Any]) -> Segment:
         flight_no=d.get("flight_no"),
         cabin=d.get("cabin"),
         duration_s=d.get("duration_s"),
+        origin_city=d.get("origin_city"),
+        destination_city=d.get("destination_city"),
     )
 
 
@@ -344,7 +380,9 @@ class Supplier(Protocol):
     name: str
     supports_hold: bool
 
-    def search(self, q: SearchQuery, *, trace_id: str) -> list[Offer]: ...
+    def search(self, q: SearchQuery, *, trace_id: str) -> SearchResult:
+        """Raises SupplierError when the search itself failed (code "allowance": out of quota)."""
+        ...
 
     def price_check(self, offer: Offer, *, trace_id: str, exact: bool = False) -> PriceQuote:
         """Current price for this flight, with a fresh bookable `offer` when the supplier has one.

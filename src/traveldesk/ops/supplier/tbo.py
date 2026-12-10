@@ -27,6 +27,7 @@ from traveldesk.ops.supplier.base import (
     Offer,
     PriceQuote,
     SearchQuery,
+    SearchResult,
     TravelerDetails,
 )
 
@@ -43,7 +44,7 @@ class TBOSupplier:
         # OpsSettings.tbo_low_balance_alert_paise.
         raise NotImplementedError(_MSG)
 
-    def search(self, q: SearchQuery, *, trace_id: str) -> list[Offer]:
+    def search(self, q: SearchQuery, *, trace_id: str) -> SearchResult:
         raise NotImplementedError(_MSG)
 
     def price_check(self, offer: Offer, *, trace_id: str, exact: bool = False) -> PriceQuote:

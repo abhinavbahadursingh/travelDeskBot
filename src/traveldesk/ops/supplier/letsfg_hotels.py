@@ -45,12 +45,14 @@ def _rest():
 
 
 def _num(v: Any) -> float | None:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    """A number as LetsFG sent it (an int stays an int, so stored and shown values don't change)."""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
 def _text(v: Any) -> str | None:
-    s = str(v).strip() if v is not None else ""
-    return s or None
+    """Text as LetsFG sent it (not trimmed: the plan shows it as before); blank → None."""
+    s = str(v) if v is not None else ""
+    return s if s.strip() else None
 
 
 def _utc(value: Any, *, naive_tz=None) -> datetime | None:
@@ -188,7 +190,7 @@ class LetsFGHotels:
     def find_city(self, name: str, *, trace_id: str) -> City | None:
         def call() -> City | None:
             r = _rest().hotel_city(name)
-            return City("letsfg", str(r["city_id"]), str(r["city_name"])) if r else None
+            return City("letsfg", str(r["city_id"]), str(r.get("city_name") or name)) if r else None
 
         return logged_call(self.name, "hotel_city", trace_id, call)
 
@@ -222,6 +224,7 @@ class LetsFGHotels:
                 hotels=hotels,
                 searched_at=datetime.fromtimestamp(searched_at, UTC),
                 caveats=tuple(str(c) for c in found.get("caveats") or []),
+                currency=currency,
             )
 
         return logged_call(self.name, "hotel_search", trace_id, call, city=q.city.city_id)
@@ -248,7 +251,7 @@ class LetsFGHotels:
                 confirmation=_text(r.get("confirmation")),
                 hotel_name=_text(r.get("hotel")),
                 room=_text(r.get("room")),
-                message=str(r.get("error") or r.get("message") or ""),
+                message=str(r.get("error") or ""),  # LetsFG says why a booking failed in `error`
                 raw=r,
             )
 

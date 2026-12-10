@@ -8,6 +8,7 @@ import pytest
 from traveldesk import config
 from traveldesk.agents import claude_agent
 from traveldesk.booking import fare_choice
+from traveldesk.clients import letsfg_rest
 
 
 def o(price, oid="X"):
@@ -110,7 +111,8 @@ def ow_offer(oid, price, o_, d_, dep):
 
 
 def fake_letsfg(monkeypatch, *, rt, out, ret, calls):
-    def search(origin, dest, date_from, *, return_from=None, **k):
+    def search(origin, destination, date_from, *, return_from=None, **k):
+        dest = destination
         calls.append((origin, dest, date_from, return_from))
         if return_from:
             offers, sid = rt, "S-RT"
@@ -122,7 +124,7 @@ def fake_letsfg(monkeypatch, *, rt, out, ret, calls):
             return {"status": "failed", "http_status": 429, "message": "quota"}
         return {"status": "ok", "search_id": sid, "offers": offers, "currency": "INR"}
 
-    monkeypatch.setattr(claude_agent.letsfg_rest, "search_flights", search)
+    monkeypatch.setattr(letsfg_rest, "search_flights", search)
 
 
 def fake_claude(monkeypatch, extract):

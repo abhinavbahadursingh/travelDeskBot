@@ -85,6 +85,7 @@ class HotelSearchResult:
     hotels: tuple[Hotel, ...]
     searched_at: datetime  # aware UTC
     caveats: tuple[str, ...] = ()
+    currency: str = "INR"  # what the supplier quoted in; every total_paise is INR
 
 
 @dataclass(frozen=True)

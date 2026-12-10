@@ -369,7 +369,7 @@ def _claude(monkeypatch, offers, choice, max_price=None):
 
     monkeypatch.setattr(claude_agent.config, "MAX_PRICE", max_price)
     monkeypatch.setattr(
-        claude_agent.letsfg_rest,
+        letsfg_rest,
         "search_flights",
         lambda *a, **k: {"status": "ok", "search_id": "SRCH-9", "offers": offers, "currency": "INR"},
     )
@@ -482,11 +482,12 @@ def _baku(monkeypatch, extractions, offers_by_dest):
     monkeypatch.setattr(claude_agent.config, "MAX_PRICE", None)
     searched, models = [], []
 
-    def search(origin, dest, dep, return_from=None):
+    def search(origin, destination, date_from, return_from=None, **k):
+        dest = destination
         searched.append(dest)
         return {"status": "ok", "search_id": f"S-{dest}", "offers": offers_by_dest[dest], "currency": "INR"}
 
-    monkeypatch.setattr(claude_agent.letsfg_rest, "search_flights", search)
+    monkeypatch.setattr(letsfg_rest, "search_flights", search)
     replies = iter([*extractions, {"status": "picked", "offer_id": "GOOD", "summary": "J2 · DEL → GYD"}])
 
     def plain_json(model, system, prompt, **k):

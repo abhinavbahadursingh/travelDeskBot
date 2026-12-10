@@ -24,6 +24,7 @@ from traveldesk.ops.supplier.base import (
     Offer,
     PriceQuote,
     SearchQuery,
+    SearchResult,
     Segment,
     SupplierError,
     SupplierUnsupported,
@@ -88,6 +89,8 @@ def _segment(seg: dict) -> Segment:
         flight_no=_text(seg.get("flight_no")),
         cabin=_text(seg.get("cabin_class") or seg.get("cabin")),
         duration_s=_positive_int(seg.get("duration_seconds")),
+        origin_city=_text(seg.get("origin_city")),
+        destination_city=_text(seg.get("destination_city")),
     )
 
 
@@ -324,8 +327,8 @@ class LetsFGSupplier:
     supports_hold = False
     payment_mode = "pay_link"  # LetsFG charges the saved card or hands back a secure pay page
 
-    def search(self, q: SearchQuery, *, trace_id: str) -> list[Offer]:
-        def call() -> list[Offer]:
+    def search(self, q: SearchQuery, *, trace_id: str) -> SearchResult:
+        def call() -> SearchResult:
             out = _rest().search_flights(
                 origin=q.origin,
                 destination=q.destination,
@@ -335,10 +338,20 @@ class LetsFGSupplier:
                 cabin_class=_CABIN.get(q.cabin, "M"),
             )
             if out.get("status") != "ok":
-                raise SupplierError(str(out.get("message") or "search failed"), code=str(out.get("status")))
+                # letsfg_rest marks a 402/429 (search quota) with allowance=True.
+                raise SupplierError(
+                    str(out.get("message") or "search failed"),
+                    code="allowance" if out.get("allowance") else str(out.get("status")),
+                    retryable=bool(out.get("allowance")),
+                    http_status=out.get("http_status"),
+                )
             sid = out.get("search_id")
             offers = (offer_from_raw(r, sid, adults=q.adults) for r in out.get("offers") or [])
-            return [o for o in offers if o]
+            return SearchResult(
+                offers=tuple(o for o in offers if o),
+                search_id=sid,
+                currency=str(out.get("currency") or "INR"),
+            )
 
         return logged_call(self.name, "search", trace_id, call, route=f"{q.origin}-{q.destination}")
 

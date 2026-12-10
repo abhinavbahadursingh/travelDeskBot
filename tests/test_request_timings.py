@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from traveldesk import agents, config, timing
+from traveldesk.clients import letsfg_rest
 from traveldesk.slack import app as bot_app
 from traveldesk.storage import db
 from traveldesk.web.searches import SearchStore
@@ -50,7 +51,7 @@ def stub_ai_and_search(monkeypatch):
         timing.mark("first_results")
         return {"status": "ok", "search_id": "S1", "offers": [OFFER], "currency": "INR"}
 
-    monkeypatch.setattr(claude_agent.letsfg_rest, "search_flights", search)
+    monkeypatch.setattr(letsfg_rest, "search_flights", search)
 
 
 def test_slack_search_writes_one_timing_row(stub_ai_and_search):

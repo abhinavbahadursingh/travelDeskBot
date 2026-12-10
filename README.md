@@ -403,7 +403,7 @@ UI running:
 | `ANTHROPIC_API_KEY` | yes | — | |
 | `CLAUDE_HAIKU_MODEL` | no | `claude-haiku-5-5` | |
 | `CLAUDE_SONNET_MODEL` | no | `claude-sonnet-5-5` | |
-| `LETSFG_API_KEY` | yes | — | or `LETSFG_TOKEN` |
+| `LETSFG_API_KEY` | when `SUPPLIER` or `HOTEL_SUPPLIER` is `letsfg` (the default) | — | or `LETSFG_TOKEN` |
 | `LETSFG_API_BASE` | no | `https://letsfg.co/developers/api/v1` | |
 | `CURRENCY` | no | `INR` | |
 | `BOOKING_RULE` | no | cheapest nonstop economy in the window | Plain language |

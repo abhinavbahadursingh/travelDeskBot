@@ -35,7 +35,7 @@ import anthropic
 from traveldesk import config, timing
 from traveldesk.agents import booking_rule, local_llm
 from traveldesk.booking import city_names, fare_choice, flight_scope, letsfg_booking, trip
-from traveldesk.clients import letsfg_rest
+from traveldesk.ops.supplier import compat as supplier_compat
 from traveldesk.storage import db
 
 log = logging.getLogger("claude_agent")
@@ -720,7 +720,7 @@ def _route_error(ex: dict) -> dict | None:
 
 def _search(ex: dict) -> dict:
     timing.mark("supplier_search_started")
-    out = letsfg_rest.search_flights(
+    out = supplier_compat.search_flights(
         ex["origin"], ex["destination"], ex["date_from"], return_from=ex["return_from"]
     )
     timing.mark("all_results")
@@ -1050,7 +1050,7 @@ def _start_split_searches(pool: ThreadPoolExecutor, ex: dict) -> dict | None:
     dep, ret = date.fromisoformat(t["depart_date"]), date.fromisoformat(t["return_date"])
 
     def one_way(o, d, day):
-        return pool.submit(letsfg_rest.search_flights, o, d, day.isoformat())
+        return pool.submit(supplier_compat.search_flights, o, d, day.isoformat())
 
     return {
         "outbound": [one_way(ex["origin"], ex["destination"], d) for d in trip.flex_dates(dep, flex)],

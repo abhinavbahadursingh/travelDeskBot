@@ -8,6 +8,7 @@ from __future__ import annotations
 import pytest
 
 from traveldesk.booking import city_names
+from traveldesk.clients import letsfg_rest
 
 
 @pytest.mark.parametrize(
@@ -108,7 +109,7 @@ def blr(monkeypatch):
             return _ex("BLR", "Bangalore", "DEL", "Delhi")
         return {"status": "picked", "offer_id": "O1", "summary": "6E BLR-DEL"}
 
-    monkeypatch.setattr(a.letsfg_rest, "search_flights", search)
+    monkeypatch.setattr(letsfg_rest, "search_flights", search)
     monkeypatch.setattr(a, "_plain_json", plain_json)
     return a, calls
 

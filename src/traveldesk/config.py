@@ -58,8 +58,20 @@ LOCAL_LLM_TIMEOUT_S = float(_opt("LOCAL_LLM_TIMEOUT_S", "20"))
 # LETSFG_TOKEN is still accepted as the key for existing .env files.
 LETSFG_API_BASE = _opt("LETSFG_API_BASE", "https://letsfg.co/developers/api/v1").rstrip("/")
 LETSFG_API_KEY = _opt("LETSFG_API_KEY") or _opt("LETSFG_TOKEN")
-if not LETSFG_API_KEY:
-    raise SystemExit("Missing LETSFG_API_KEY (or LETSFG_TOKEN) in .env")
+
+
+def letsfg_required(env=os.environ) -> bool:
+    """LetsFG is a supplier here: SUPPLIER (default letsfg) or HOTEL_SUPPLIER (default: SUPPLIER)
+    names it. Only then is LETSFG_API_KEY required (ops/settings.py reads the same two)."""
+    flights = (env.get("SUPPLIER") or "").strip().lower() or "letsfg"
+    hotels = (env.get("HOTEL_SUPPLIER") or "").strip().lower() or flights
+    return "letsfg" in (flights, hotels)
+
+
+if not LETSFG_API_KEY and letsfg_required():
+    raise SystemExit(
+        "Missing LETSFG_API_KEY (or LETSFG_TOKEN) in .env (SUPPLIER or HOTEL_SUPPLIER is letsfg)"
+    )
 
 CURRENCY = _opt("CURRENCY", "INR")
 BOOKING_RULE = _opt(

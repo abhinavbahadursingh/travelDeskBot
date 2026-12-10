@@ -15,6 +15,7 @@ from traveldesk import config
 from traveldesk.clients import letsfg_rest
 from traveldesk.hotels import details
 from traveldesk.ops import db as ops_db
+from traveldesk.ops.supplier import letsfg_hotels
 from traveldesk.plan import steps
 from traveldesk.plan import store as plan_store
 from traveldesk.web import server, trips_api
@@ -94,11 +95,12 @@ def ok(result, status=200):
 
 def found(searched_at=None):
     hotels = [{**HOTEL, "offers": [FLEX, CHEAP]}, {**OTHER, "offers": [CHEAP]}]
-    rates = steps._rates(hotels)
+    # LetsFG's answer, read as plan/steps.stays reads it (ops/supplier/letsfg_hotels).
+    read = [letsfg_hotels._hotel(h, city={}, searched_at=0, currency="INR") for h in hotels]
     return {
         "city": {"city_id": 119805, "city_name": "Goa, Goa, India"},
-        "rates": rates,
-        "rooms": {str(h["hotel_code"]): steps.room_options(h["offers"]) for h in hotels},
+        "rates": steps._rates(read),
+        "rooms": {h.hotel_id: steps.room_options(h.rates) for h in read},
         "searched_at": searched_at or int(time.time()) - 60,
         "currency": "INR",
     }

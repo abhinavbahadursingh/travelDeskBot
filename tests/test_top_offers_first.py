@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from traveldesk import agents
+from traveldesk.clients import letsfg_rest
 from traveldesk.slack import app as bot_app
 from traveldesk.web import offers as offer_logic
 
@@ -67,7 +68,7 @@ def stub(monkeypatch):
             }
         return {"status": "picked", "offer_id": "o0", "summary": "6E DEL-BOM"}
 
-    monkeypatch.setattr(a.letsfg_rest, "search_flights", search)
+    monkeypatch.setattr(letsfg_rest, "search_flights", search)
     monkeypatch.setattr(a, "_plain_json", plain_json)
     return order
 

@@ -14,7 +14,9 @@ from datetime import date, datetime, timedelta
 
 from traveldesk import config
 from traveldesk.booking import flight_scope, trip
-from traveldesk.clients import letsfg_rest, open_data
+from traveldesk.clients import open_data
+from traveldesk.ops.supplier import SupplierError, get_hotel_supplier, hotel_store, new_trace_id
+from traveldesk.ops.supplier.hotel_base import Hotel, HotelQuery, RoomRate
 from traveldesk.web import offers as offer_logic
 from traveldesk.web import searches
 
@@ -207,34 +209,33 @@ def _airports() -> dict:
 
 
 def stays(u: dict) -> dict:
-    city = letsfg_rest.hotel_city(u["destination_city"])
+    """The hotel search for the trip, in the stored form (ops/supplier/hotel_store)."""
+    hotels = get_hotel_supplier()
+    city = hotels.find_city(u["destination_city"], trace_id=new_trace_id())
     if not city:
         raise StepError(f"LetsFG has no hotels listed for {u['destination_city']}.")
     # The rooms searched: what the traveller asked for, else LetsFG's default of one room for
     # everyone. Kept on each rate: the travel policy's per-night cap is per room.
-    rooms = len(letsfg_rest.room_split(u["pax"], u.get("rooms")))
-    found = letsfg_rest.search_hotels(
-        city, u["start_date"], u["end_date"], adults=u["pax"], rooms=rooms, near=u.get("stay_near") or None
+    # (LetsFG spreads the party over one to five rooms, never one without an adult.)
+    rooms = max(1, min(u.get("rooms") or 1, 5, max(1, u["pax"])))
+    q = HotelQuery(
+        city=city,
+        check_in=date.fromisoformat(u["start_date"]),
+        check_out=date.fromisoformat(u["end_date"]),
+        adults=u["pax"],
+        rooms=rooms,
+        near=u.get("stay_near") or None,
     )
-    if found.get("status") != "ok":
-        raise StepError(found.get("message") or "The hotel search failed.")
-    rates = [{**r, "rooms": rooms} for r in _rates(found["hotels"])]
+    try:
+        found = hotels.search(q, trace_id=new_trace_id())
+    except SupplierError as e:
+        raise StepError(str(e) or "The hotel search failed.") from e
+    rates = _rates(found.hotels, rooms)
     if not rates:
         raise StepError(f"No hotel rooms found in {u['destination_city']} for these dates.")
     # Every room of each hotel, for the "View details" popup (hotels/details.py).
-    options = {
-        str(h["hotel_code"]): room_options(h.get("offers") or [])
-        for h in found["hotels"]
-        if h.get("hotel_code") is not None
-    }
-    return {
-        "city": city,
-        "rates": rates,
-        "rooms": options,
-        "rooms_searched": rooms,
-        "searched_at": found["searched_at"],
-        "currency": found["currency"],
-    }
+    options = {h.hotel_id: room_options(h.rates) for h in found.hotels}
+    return hotel_store.found_dict(found, rates=rates, rooms=options, rooms_searched=rooms)
 
 
 # Keys a room keeps from a LetsFG offer: its booking ids stay out of `rooms`.
@@ -255,30 +256,33 @@ ROOM_KEYS = (
 MAX_ROOMS = 20
 
 
-def room_options(offers: list[dict]) -> list[dict]:
-    """A hotel's offers trimmed to ROOM_KEYS, cheapest first (the details popup's rooms)."""
-    rooms = [
-        {k: o[k] for k in ROOM_KEYS if o.get(k) is not None}
-        for o in offers
-        if isinstance(o, dict) and isinstance(o.get("price"), (int, float))
-    ]
-    return sorted(rooms, key=lambda r: r["price"])[:MAX_ROOMS]
-
-
-def _rates(hotels: list[dict]) -> list[dict]:
-    """One entry per hotel: its cheapest rate (breakfast rates first on a tie)."""
+def room_options(rates) -> list[dict]:
+    """A hotel's rooms trimmed to ROOM_KEYS, cheapest first (the details popup's rooms).
+    `rates`: RoomRates, or stored offer dicts (a saved trip's)."""
     out = []
-    for h in hotels:
-        offers = [
-            o
-            for o in h.get("offers") or []
-            if isinstance(o, dict) and isinstance(o.get("price"), (int, float))
-        ]
-        if not offers:
-            continue
-        best = min(offers, key=lambda o: (o["price"], "breakfast" not in str(o.get("board") or "").lower()))
-        out.append({"hotel": {k: v for k, v in h.items() if k != "offers"}, "offer": best})
-    return out
+    for r in rates:
+        if isinstance(r, dict):
+            try:
+                r = hotel_store.read_rate({"offer": r})[1]
+            except ValueError:
+                continue
+        o = hotel_store.offer_dict(r)
+        out.append((r.total_paise, {k: o[k] for k in ROOM_KEYS if o.get(k) is not None}))
+    return [room for _, room in sorted(out, key=lambda x: x[0])][:MAX_ROOMS]
+
+
+def _rates(hotels, rooms: int | None = None) -> list[dict]:
+    """One stored rate per hotel: its cheapest (breakfast rates first on a tie)."""
+    return [hotel_store.rate_dict(h, best, rooms) for h in hotels if (best := h.cheapest())]
+
+
+def _read(rate: dict) -> tuple[Hotel, RoomRate]:
+    return hotel_store.read_rate(rate, currency=config.CURRENCY)
+
+
+def _price(rate: dict) -> float:
+    """The stay's total in rupees, as the stored offer gives it."""
+    return _read(rate)[1].total_paise / 100
 
 
 # TODO(v2, not built): weighting ratings towards recent reviews and dropping
@@ -289,42 +293,43 @@ def choose_stay(rates: list[dict], style: str, budget_left: float | None) -> dic
     """Within what the budget leaves after flights (when there is a budget):
     budget → cheapest; upscale → most stars, then rating; otherwise the best-rated
     of the cheaper half (the median price and below)."""
-    pool = [r for r in rates if budget_left is None or r["offer"]["price"] <= budget_left] or (
+    read = {id(r): _read(r) for r in rates}
+    price = lambda r: read[id(r)][1].total_paise  # noqa: E731
+    rating = lambda r: read[id(r)][0].guest_rating or 0  # noqa: E731
+    pool = [r for r in rates if budget_left is None or price(r) / 100 <= budget_left] or (
         [] if budget_left is not None else rates
     )
     if not pool:
         return None
-    price = lambda r: r["offer"]["price"]  # noqa: E731
-    rating = lambda r: r["hotel"].get("guest_rating") or 0  # noqa: E731
     if style == "budget":
         return min(pool, key=price)
     if style == "upscale":
-        return max(pool, key=lambda r: (r["hotel"].get("stars") or 0, rating(r), -price(r)))
+        return max(pool, key=lambda r: (read[id(r)][0].stars or 0, rating(r), -price(r)))
     median = statistics.median_high(price(r) for r in pool)
     return max((r for r in pool if price(r) <= median), key=lambda r: (rating(r), -price(r)))
 
 
 def stay_view(rate: dict, u: dict, searched_at: int) -> dict:
-    h, o = rate["hotel"], rate["offer"]
+    h, r = _read(rate)
     bits = [
-        h.get("address") or h.get("city"),
-        o.get("board"),
-        "Free cancellation" if o.get("refundable") else "Non-refundable",
+        h.address or h.city,
+        r.board,
+        "Free cancellation" if r.refundable else "Non-refundable",
     ]
     nights = _nights(u)
     return {
-        "hotelId": str(h["hotel_code"]) if h.get("hotel_code") is not None else None,
-        "name": h.get("name") or "Hotel",
+        "hotelId": h.hotel_id or None,
+        "name": h.name or "Hotel",
         "sub": " · ".join(str(b) for b in bits if b),
-        "price": o["price"],
-        "currency": o.get("currency") or config.CURRENCY,
+        "price": hotel_store.offer_dict(r)["price"],
+        "currency": r.currency,
         "nights": nights,
-        "stars": h.get("stars"),
-        "rating": h.get("guest_rating"),
-        "lat": h.get("lat"),
-        "lng": h.get("lon"),
-        "photoUrl": (h.get("images") or [None])[0],
-        "refundable": o.get("refundable"),
+        "stars": h.stars,
+        "rating": h.guest_rating,
+        "lat": h.lat,
+        "lng": h.lon,
+        "photoUrl": (h.images or (None,))[0],
+        "refundable": r.refundable,
         "rateHeldUntil": datetime.fromtimestamp(searched_at + RATE_HOLD_HOURS * 3600).isoformat(
             timespec="minutes"
         ),

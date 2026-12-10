@@ -99,7 +99,7 @@ def test_claude_rest_pick_records_domestic_flag(monkeypatch):
     monkeypatch.setattr(claude_agent.config, "MAX_PRICE", None)
     offers = [{"id": "OFF-1", "price_total": 5000, "outbound": {"segments": [seg("DEL", "BOM")]}}]
     monkeypatch.setattr(
-        claude_agent.letsfg_rest,
+        letsfg_rest,
         "search_flights",
         lambda *a, **k: {"status": "ok", "search_id": "S", "offers": offers, "currency": "INR"},
     )

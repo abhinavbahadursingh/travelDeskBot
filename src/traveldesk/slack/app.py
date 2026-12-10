@@ -30,6 +30,7 @@ from traveldesk import agents as agent_factory
 from traveldesk import config, timing
 from traveldesk.booking import flight_scope, letsfg_booking, ticket_policy, traveller_profile, trip
 from traveldesk.clients import letsfg_rest
+from traveldesk.ops.supplier import compat as supplier_compat
 from traveldesk.storage import db, secure_store
 from traveldesk.web import offers as offer_logic
 
@@ -2648,7 +2649,7 @@ def _search_same_route(picked):
     origin, dest = picked.get("origin"), picked.get("destination")
     if not (origin and dest and picked.get("depart_date")):
         return {"status": "failed", "message": "the original route isn't recorded"}
-    return letsfg_rest.search_flights(
+    return supplier_compat.search_flights(
         origin, dest, picked["depart_date"], return_from=picked.get("return_from")
     )
 
