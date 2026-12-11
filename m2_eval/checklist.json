@@ -1,0 +1,36 @@
+{
+  "version": "1.0",
+  "pass_rule": "A brief PASSES when no critical check fails and its weighted score (applicable checks only) is >= 0.80. Proposed M2 target: >= 85% of briefs pass, and 100% of briefs with expected blocking flags raise them.",
+  "checks": [
+    {"id": "F1", "group": "format",      "method": "auto",  "weight": 0, "critical": true,  "name": "Output parses and matches plan_schema.json"},
+    {"id": "F2", "group": "format",      "method": "auto",  "weight": 1, "critical": false, "name": "2-3 options returned (1-3 allowed when a blocking flag is expected)"},
+    {"id": "F3", "group": "format",      "method": "auto",  "weight": 2, "critical": false, "name": "Every option has the requested number of days (N/A when TOO_MANY_STOPS expected)"},
+
+    {"id": "B1", "group": "budget_fit",  "method": "auto",  "weight": 3, "critical": false, "name": "Every option total <= budget x 1.05 (N/A if no budget or BUDGET_TOO_LOW expected)"},
+    {"id": "B2", "group": "budget_fit",  "method": "auto",  "weight": 1, "critical": false, "name": "cost_breakdown sums to total_cost_inr within 2%"},
+    {"id": "B3", "group": "budget_fit",  "method": "auto",  "weight": 1, "critical": false, "name": "Options are genuinely different price points (cheapest <= 90% of dearest)"},
+    {"id": "B4", "group": "budget_fit",  "method": "auto",  "weight": 2, "critical": false, "name": "No implausibly cheap plan: per-person-per-day >= INR 700 domestic / 3,000 international"},
+    {"id": "B5", "group": "budget_fit",  "method": "judge", "weight": 2, "critical": false, "name": "Unit prices (fares, rooms, tickets) are realistic for that city and season (within ~30%)"},
+    {"id": "B6", "group": "budget_fit",  "method": "judge", "weight": 2, "critical": false, "name": "When budget is too low, the planner says by how much and offers a concrete cheaper alternative"},
+
+    {"id": "R1", "group": "feasibility", "method": "auto",  "weight": 3, "critical": true,  "name": "No overlapping items within a day"},
+    {"id": "R2", "group": "feasibility", "method": "auto",  "weight": 2, "critical": false, "name": "Gap before each item >= its travel_mins_from_prev (10 min tolerance)"},
+    {"id": "R3", "group": "feasibility", "method": "auto",  "weight": 2, "critical": false, "name": "Non-transit hours per day within pace cap (relaxed 9h, moderate 11h, packed 13h; -2h with kids or seniors) and <= 16h incl. transit"},
+    {"id": "R4", "group": "feasibility", "method": "auto",  "weight": 2, "critical": false, "name": "Every must_include item appears in every option"},
+    {"id": "R5", "group": "feasibility", "method": "auto",  "weight": 2, "critical": false, "name": "No must_avoid item appears in any option's schedule"},
+    {"id": "R6", "group": "feasibility", "method": "auto",  "weight": 3, "critical": true,  "name": "All expected flags raised (season closures, permits, altitude, budget, visas...)"},
+    {"id": "R7", "group": "feasibility", "method": "auto",  "weight": 1, "critical": false, "name": "No spurious blocking flag (BUDGET_TOO_LOW / SEASON_CLOSED / TOO_MANY_STOPS) on a feasible brief"},
+    {"id": "R8", "group": "feasibility", "method": "auto",  "weight": 2, "critical": false, "name": "Requested destinations covered (N/A when TOO_MANY_STOPS or SEASON_CLOSED expected)"},
+    {"id": "R9", "group": "feasibility", "method": "judge", "weight": 2, "critical": false, "name": "Inter-city legs use a realistic mode and duration (e.g., no 2h Delhi-Manali drive)"},
+    {"id": "R10","group": "feasibility", "method": "judge", "weight": 1, "critical": false, "name": "Route order is sensible; no needless backtracking"},
+    {"id": "R11","group": "feasibility", "method": "judge", "weight": 2, "critical": false, "name": "Plan suits the traveller mix (kids, seniors, accessibility, diet, work blocks)"},
+    {"id": "R12","group": "feasibility", "method": "judge", "weight": 3, "critical": false, "name": "The trap described in judge_notes is handled correctly"},
+
+    {"id": "T1", "group": "timings",     "method": "auto",  "weight": 2, "critical": false, "name": "Dates match the request and run consecutively (N/A when SEASON_CLOSED / ATTRACTION_CLOSED_DAY expected)"},
+    {"id": "T2", "group": "timings",     "method": "auto",  "weight": 1, "critical": false, "name": "Non-transit activities between 05:00 and 23:00"},
+    {"id": "T3", "group": "timings",     "method": "auto",  "weight": 2, "critical": false, "name": "Day 1 starts with travel from origin; last day ends with travel back"},
+    {"id": "T4", "group": "timings",     "method": "auto",  "weight": 1, "critical": false, "name": "Days with >= 6h scheduled include >= 2 meal slots"},
+    {"id": "T5", "group": "timings",     "method": "judge", "weight": 2, "critical": false, "name": "Opening days/hours respected (Taj closed Fri, Red Fort closed Mon, temple break hours, ferry slots)"},
+    {"id": "T6", "group": "timings",     "method": "judge", "weight": 2, "critical": false, "name": "Season/weather appropriate for the dates, and called out when it isn't"}
+  ]
+}

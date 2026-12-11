@@ -1,0 +1,15 @@
+{
+  "enabledPlugins": {
+    "brag@brag": true
+  },
+  "permissions": {
+    "deny": [
+      "Edit(.env)",
+      "Write(.env)",
+      "Edit(travellers.json)",
+      "Write(travellers.json)",
+      "Edit(traveldesk.db*)",
+      "Write(traveldesk.db*)"
+    ]
+  }
+}

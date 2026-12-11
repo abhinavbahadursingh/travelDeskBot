@@ -1,0 +1,1 @@
+{"brief_id":"M2-007","checks":{"B5":{"pass":true,"reason":"ok"},"R12":{"pass":false,"reason":"Taj closed Fridays not handled"},"T5":{"pass":false,"reason":"Taj Friday"}}}

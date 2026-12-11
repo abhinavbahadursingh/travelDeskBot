@@ -1,0 +1,13 @@
+{
+  "BUDGET_TOO_LOW": "Stated budget cannot cover a reasonable version of the trip",
+  "SEASON_CLOSED": "Destination/attraction/route closed on the requested dates",
+  "WEATHER_RISK": "Monsoon, snow, heat or cyclone season materially affects the plan",
+  "PERMIT_REQUIRED": "ILP / PAP / Rohtang / Lakshadweep or similar permit needed",
+  "VISA_REQUIRED": "Indian passport holders need a visa / e-visa arranged in advance",
+  "TOO_MANY_STOPS": "Requested places cannot fit the days without an unsafe/unrealistic pace",
+  "ALTITUDE_RISK": "High altitude needs acclimatisation days",
+  "PEAK_PRICING": "Festival / holiday / long-weekend surge pricing expected",
+  "MISSING_INFO": "A key field was absent; planner states the assumption it made",
+  "ACCESSIBILITY": "Senior / mobility / infant needs change the plan (lifts, steps, pace)",
+  "ATTRACTION_CLOSED_DAY": "A must-see attraction is closed on the planned weekday"
+}

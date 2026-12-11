@@ -65,11 +65,27 @@ def ledger_catchup_job() -> None:
     catch_up(str(path if path.is_absolute() else project_root() / path), days=cfg.ledger_catchup_days)
 
 
+def tbo_reconcile_job() -> None:
+    """TBO flight sessions stuck in Book/Ticket → GetBookingDetails; unpaid holds released."""
+    from traveldesk.ops.supplier.tbo.jobs import reconcile_job
+
+    cfg = get_settings()
+    reconcile_job(cfg, make_notifier(cfg))
+
+
+def tbo_sectors_job() -> None:
+    from traveldesk.ops.supplier.tbo.jobs import sectors_job
+
+    sectors_job(get_settings())
+
+
 JOBS = {
     "watchdog": watchdog_job,
     "digest": digest_job,
     "group_poll": group_poll_job,
     "ledger_catchup": ledger_catchup_job,
+    "tbo_reconcile": tbo_reconcile_job,
+    "tbo_sectors": tbo_sectors_job,
 }
 
 
@@ -113,6 +129,24 @@ def build_scheduler(cfg: OpsSettings | None = None) -> BlockingScheduler:
         max_instances=1,
         coalesce=True,
         misfire_grace_time=300,
+        replace_existing=True,
+    )
+    sched.add_job(
+        tbo_reconcile_job,
+        IntervalTrigger(minutes=1),
+        id="tbo_reconcile",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=60,
+        replace_existing=True,
+    )
+    sched.add_job(
+        tbo_sectors_job,
+        CronTrigger(hour=0, minute=15, timezone="Asia/Kolkata"),
+        id="tbo_sectors",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=6 * 3600,
         replace_existing=True,
     )
     return sched

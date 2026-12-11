@@ -40,6 +40,9 @@ GET /api/packages/<slug>. See web/packages_api.py.
 Saved & shared trips: /api/trips…, and the open share-link preview /api/join/<token>
 (rate-limited). See web/trips_api.py.
 
+Hotels page: /api/hotel-search and /api/hotel-bookings (search, rooms, book a stay). See
+web/hotel_search_api.py.
+
 Hotel details popup: GET /api/hotels/<hotelId>/details?plan=|trip=|token=, with the same
 permission as the page the hotel is shown in. See web/hotels_api.py.
 
@@ -87,6 +90,7 @@ from traveldesk.web import (
     admin_drafts,
     booking,
     digilocker,
+    hotel_search_api,
     hotels_api,
     packages_api,
     places_api,
@@ -152,6 +156,8 @@ class Api:
             return self._ids(method, path, body, headers)
         if trips_api.handles(path):
             return trips_api.handle(self.searches, method, path, body, headers, client)
+        if hotel_search_api.handles(path):
+            return hotel_search_api.handle(method, path, body, headers)
         if hotels_api.handles(path):
             return hotels_api.handle(method, path, body, headers, client)
         if places_api.handles(path):

@@ -8,6 +8,7 @@ from sqlalchemy import pool
 from traveldesk.ops.db import make_engine
 from traveldesk.ops.models import VERSION_TABLE, Base, include_object
 from traveldesk.ops.settings import get_settings
+from traveldesk.ops.supplier.tbo import store as _tbo_store  # noqa: F401 — ops_flight_sessions etc.
 from traveldesk.policy import models as _policy_models  # noqa: F401 — registers ops_policies etc.
 
 config = context.config

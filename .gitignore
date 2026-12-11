@@ -28,8 +28,11 @@ htmlcov/
 .idea/
 .vscode/
 
-# Claude Code local settings and /brag video output
-.claude/
+# Claude Code: local settings stay private; the shared settings.json (deny rules) is tracked.
+# `.claude/*` (not `.claude/`) so the ! line can re-include a file inside it.
+.claude/*
+!.claude/settings.json
+# /brag video output
 brag-output-*/
 
 # local database backups
